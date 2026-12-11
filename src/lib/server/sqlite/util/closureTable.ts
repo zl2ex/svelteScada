@@ -13,9 +13,6 @@ export type ClosureTableNode<T extends ClosureItem = ClosureItem> = T & {
   parentId: string | null;
 };
 
-export type ClosureTableNodeWithPath<T extends ClosureItem = ClosureItem> = ClosureTableNode<T> & {
-  path: string;
-};
 
 type TableLike = any;
 
@@ -59,13 +56,7 @@ export class ClosureTable<
   add(node: ClosureTableNode<TItem>) {
     const result = attempt(() =>
       db.transaction((tx: any): any => {
-        const {
-          parentId,
-          path: _path,
-          ...item
-        } = node as ClosureTableNode<TItem> & {
-          path?: string;
-        };
+        const { parentId, ...item } = node;
         const rows = tx.insert(this.#items).values(item).returning().all() as any[];
         const row = rows[0];
 
@@ -295,10 +286,10 @@ export class ClosureTable<
   }
 
   /**
-   * Lists items with their derived parent id and path.
+   * Lists items with their derived parent id.
    *
    * @param scopeValue - optional scope key used to filter the items
-   * @returns ok with nodes carrying parentId and path, or err on database failure
+   * @returns ok with nodes carrying parentId, or err on database failure
    */
   getAll(scopeValue?: string) {
     const result = attempt(() => {
@@ -311,8 +302,6 @@ export class ClosureTable<
 
       if (items.length === 0) return [];
 
-      const nameById = new Map(allItems.map((item) => [item.id, String(item[this.#pathField])]));
-
       const depthOne = db
         .select({ child: this.#paths.child, parent: this.#paths.parent })
         .from(this.#paths)
@@ -320,28 +309,10 @@ export class ClosureTable<
         .all() as { child: string; parent: string }[];
       const parentByChild = new Map(depthOne.map((row) => [row.child, row.parent]));
 
-      const pathById = new Map<string, string>();
-      /**
-       * Computes and memoizes the slash-separated path for an item.
-       *
-       * @param id - the item whose path to build
-       * @returns the path from the root, for example `/root/child`
-       */
-      const pathOf = (id: string): string => {
-        const cached = pathById.get(id);
-        if (cached !== undefined) return cached;
-        const name = nameById.get(id) ?? "unknown";
-        const parent = parentByChild.get(id);
-        const path = parent ? `${pathOf(parent)}/${name}` : `/${name}`;
-        pathById.set(id, path);
-        return path;
-      };
-
       return items.map((item) => ({
         ...item,
         parentId: parentByChild.get(item.id) ?? null,
-        path: pathOf(item.id),
-      })) as ClosureTableNodeWithPath<TItem>[];
+      })) as ClosureTableNode<TItem>[];
     });
 
     if (result.isErr) {
@@ -355,7 +326,7 @@ export class ClosureTable<
   }
 
   /**
-   * Fetches one item with its derived parent id and path.
+   * Fetches one item with its derived parent id.
    *
    * @param id - the item id to fetch
    * @param scopeValue - optional scope key that the item must match

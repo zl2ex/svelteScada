@@ -146,8 +146,8 @@
         {#each themes as theme (theme.id)}
           <button
             type="button"
-            class="flex w-full items-center justify-between gap-2 rounded px-2 py-1.5 text-left hover:opacity-70"
-            class:bg-primary-200-800={selectedId === theme.id}
+            class="btn flex w-full items-center justify-between gap-2 rounded px-2 py-1.5 text-left"
+            class:bg-primary-400-600={selectedId === theme.id}
             onclick={() => (selectedId = theme.id)}
           >
             <span class="truncate">{theme.name}</span>

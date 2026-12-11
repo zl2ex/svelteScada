@@ -39,30 +39,32 @@ const CSS_COLOR_SUGGESTIONS = [
 
 const visibilityOptions: AppearanceOption[] = [
   { label: "visible", value: "" },
+  { label: "visible", value: "visible" },
   { label: "hidden", value: "hidden" },
   { label: "collapse", value: "collapse" },
 ];
 
 const strokeStyleOptions: AppearanceOption[] = [
-  { label: "Solid", value: "" },
-  { label: "Dashed", value: "8 4" },
-  { label: "Dotted", value: "2 4" },
+  { label: "solid", value: "" },
+  { label: "solid", value: "solid" },
+  { label: "dashed", value: "8 4" },
+  { label: "dotted", value: "2 4" },
 ];
 
 const lineCapOptions: AppearanceOption[] = [
-  { label: "Default (butt)", value: "" },
-  { label: "Butt", value: "butt" },
-  { label: "Round", value: "round" },
-  { label: "Square", value: "square" },
+  { label: "butt", value: "" },
+  { label: "butt", value: "butt" },
+  { label: "round", value: "round" },
+  { label: "square", value: "square" },
 ];
 
 const borderStyleOptions: AppearanceOption[] = [
-  { label: "Default (solid)", value: "" },
-  { label: "Solid", value: "solid" },
-  { label: "Dashed", value: "dashed" },
-  { label: "Dotted", value: "dotted" },
-  { label: "Double", value: "double" },
-  { label: "None", value: "none" },
+  { label: "solid", value: "" },
+  { label: "solid", value: "solid" },
+  { label: "dashed", value: "dashed" },
+  { label: "dotted", value: "dotted" },
+  { label: "double", value: "double" },
+  { label: "none", value: "none" },
 ];
 
 export const appearanceFields: AppearanceField[] = [
@@ -103,6 +105,7 @@ export const appearanceFields: AppearanceField[] = [
     label: "Stroke width",
     kind: "svg",
     control: "text",
+    placeholder: "1",
     suggestions: ["0", "1", "2", "3", "4", "var(--default-border-width)"],
   },
   {
@@ -110,6 +113,7 @@ export const appearanceFields: AppearanceField[] = [
     label: "Stroke style",
     kind: "svg",
     control: "select",
+    placeholder: "solid",
     options: strokeStyleOptions,
   },
   {

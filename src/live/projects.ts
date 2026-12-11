@@ -77,7 +77,7 @@ export const applyProjectPatches = live(
       if (result.isErr()) return wireErr(result.error);
 
       if (pages.isOk() && pages.value.length > 0) {
-        ctx.publish("page-patches", "created", {
+        ctx.publish("page-patches", "set", {
           patches: pages.value.map((page) => ({
             op: "remove" as const,
             path: [page.id],
@@ -87,11 +87,12 @@ export const applyProjectPatches = live(
       }
 
       if (elements.isOk()) {
-        for (const [pageId, pageElements] of Object.entries(elements.value)) {
-          const ids = Object.keys(pageElements);
-          if (ids.length === 0) continue;
-          ctx.publish(`page-elements:${pageId}`, "created", {
-            patches: ids.map((elementId) => ({
+        const removedIds = Object.values(elements.value).flatMap((pageElements) =>
+          Object.keys(pageElements),
+        );
+        if (removedIds.length > 0) {
+          ctx.publish("elements", "set", {
+            patches: removedIds.map((elementId) => ({
               op: "remove" as const,
               path: [elementId],
               value: null,
@@ -101,7 +102,7 @@ export const applyProjectPatches = live(
       }
     }
 
-    ctx.publish("project-patches", "created", { patches: [published] });
+    ctx.publish("project-patches", "set", { patches: [published] });
     return wireOk({ ok: true });
   },
 );

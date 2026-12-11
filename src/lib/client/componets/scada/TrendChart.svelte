@@ -51,10 +51,13 @@
     XIcon,
   } from "@lucide/svelte";
   import { getAllTags, getAllTagFolders, getOpcuaStatusCodeMap } from "$lib/remote/tag.remote";
-  import type { ClosureTableNodeWithPath } from "$lib/server/sqlite/util/tagClosureTable";
+  import type { ClosureTableNode } from "$lib/server/sqlite/util/tagClosureTable";
+  import { buildFolderPaths, buildTagPaths } from "$lib/tagPaths";
   import type { HTMLAttributes } from "svelte/elements";
   import { isUdtTag } from "$lib/util/tag";
   import { commitOrRevert } from "$lib/client/util/use";
+
+  type TrendFolder = ClosureTableNode & { path: string };
 
   export type SelectedTag = { id: string; name: string; folderId: string | null; path: string };
 
@@ -72,6 +75,50 @@
   const statusCodeNames = await getOpcuaStatusCodeMap();
   // get all tags from server ok or err
   const allTags = await getAllTags();
+  // tag folder tree, used to group the selection popover by folder
+  const foldersResult = await getAllTagFolders();
+  let folders: TrendFolder[] = [];
+  if (foldersResult.isErr) {
+    console.error(`getAllTagFolders failed: ${neverThrowErrorToString(foldersResult.error)}`);
+  } else {
+    const folderSources = Object.fromEntries(
+      foldersResult.value.map((folder) => [
+        folder.id,
+        { id: folder.id, name: folder.name, parentId: folder.parentId },
+      ]),
+    );
+    const folderPaths = buildFolderPaths(folderSources);
+    folders = foldersResult.value.map((folder) => ({
+      ...folder,
+      path: folderPaths.get(folder.id) ?? `/${folder.name}`,
+    }));
+  }
+
+  const tagSources = Object.fromEntries(
+    allTags.flatMap((tag) =>
+      tag.isOk
+        ? [
+            [
+              tag.value.id,
+              {
+                id: tag.value.id,
+                name: tag.value.name,
+                folderId: tag.value.options.folderId,
+                parentTagId: tag.value.options.parentTagId,
+              },
+            ] as const,
+          ]
+        : [],
+    ),
+  );
+  const folderSources = Object.fromEntries(
+    folders.map((folder) => [
+      folder.id,
+      { id: folder.id, name: folder.name, parentId: folder.parentId },
+    ]),
+  );
+  const tagPaths = buildTagPaths(tagSources, folderSources);
+
   // get all tags with tredning enabled and that are ok
   const tags = allTags.reduce((acc, tag) => {
     if (tag.isOk && tag.value.options.trendEnabled) {
@@ -79,20 +126,11 @@
         id: tag.value.id,
         name: tag.value.name,
         folderId: tag.value.options.folderId ?? null,
-        path: tag.value.path,
+        path: tagPaths.get(tag.value.id) ?? "",
       });
     }
     return acc;
   }, [] as SelectedTag[]);
-
-  // tag folder tree, used to group the selection popover by folder
-  const foldersResult = await getAllTagFolders();
-  let folders: ClosureTableNodeWithPath[] = [];
-  if (foldersResult.isErr) {
-    console.error(`getAllTagFolders failed: ${neverThrowErrorToString(foldersResult.error)}`);
-  } else {
-    folders = foldersResult.value;
-  }
 
   const PRESETS = [
     { label: "15m", ms: 15 * 60_000 },
@@ -198,8 +236,8 @@
    * @returns true when the node is a folder
    */
   function isFolderNode(
-    node: ClosureTableNodeWithPath | SelectedTag,
-  ): node is ClosureTableNodeWithPath {
+    node: TrendFolder | SelectedTag,
+  ): node is TrendFolder {
     return Object.hasOwn(node, "parentId");
   }
 
@@ -208,7 +246,7 @@
    *
    * @returns the root folder nodes
    */
-  function rootFolders(): ClosureTableNodeWithPath[] {
+  function rootFolders(): TrendFolder[] {
     return folders.filter((folder) => folder.parentId == null);
   }
 
@@ -218,7 +256,7 @@
    * @param folderId - id of the parent folder
    * @returns the child folder nodes
    */
-  function childFolders(folderId: string): ClosureTableNodeWithPath[] {
+  function childFolders(folderId: string): TrendFolder[] {
     return folders.filter((folder) => folder.parentId === folderId);
   }
 
@@ -274,7 +312,7 @@
    * @param folder - folder to test against the query
    * @returns true when the folder matches the name or path query
    */
-  function folderMatchesQuery(folder: ClosureTableNodeWithPath): boolean {
+  function folderMatchesQuery(folder: TrendFolder): boolean {
     if (normalizedTagQuery === "") return true;
     if (queryIsPath) return folder.path.toLowerCase().startsWith(normalizedPathQuery);
     return folder.name.toLowerCase().includes(normalizedTagQuery);
@@ -304,8 +342,8 @@
    * @returns the visible child folders and tags in display order
    */
   function visibleChildren(
-    node: ClosureTableNodeWithPath | SelectedTag,
-  ): (ClosureTableNodeWithPath | SelectedTag)[] {
+    node: TrendFolder | SelectedTag,
+  ): (TrendFolder | SelectedTag)[] {
     if (!isFolderNode(node)) return [];
     const subFolders = node.id === "root" ? rootFolders() : childFolders(node.id);
     const subTags = node.id === "root" ? rootTags() : folderTags(node.id);
@@ -320,10 +358,10 @@
     name: "",
     parentId: null,
     path: "",
-  } satisfies ClosureTableNodeWithPath;
+  } satisfies TrendFolder;
 
   let tagTreeCollection = $state(
-    createTreeViewCollection<ClosureTableNodeWithPath | SelectedTag>({
+    createTreeViewCollection<TrendFolder | SelectedTag>({
       nodeToValue: (node) => node.id,
       nodeToString: (node) => node.name,
       nodeToChildren: (node) => visibleChildren(node),
@@ -988,7 +1026,7 @@
         </Portal>
       </Menu>
 
-      {#snippet tagTreeNode(node: ClosureTableNodeWithPath | SelectedTag, indexPath: number[])}
+      {#snippet tagTreeNode(node: TrendFolder | SelectedTag, indexPath: number[])}
         <TreeView.NodeProvider value={{ node, indexPath }}>
           {#if isFolderNode(node)}
             {@const children = visibleChildren(node)}

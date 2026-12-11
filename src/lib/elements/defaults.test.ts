@@ -4,6 +4,7 @@ import {
   getDefaultElementAttributes,
   getDefaultElementConfig,
   getDefaultElementStyle,
+  getDefaultElementStyleClass,
 } from "./defaults";
 import { htmlTags } from "./htmlTags";
 import { svgTags } from "./svgTags";
@@ -15,6 +16,7 @@ describe("element insertion defaults", () => {
 
       expect(config.attributes).toBeTypeOf("object");
       expect(config.style).toBeTypeOf("object");
+      expect(Array.isArray(config.styleClass)).toBe(true);
       expect(Object.keys(config.attributes).filter((key) => key in config.style)).toEqual([]);
     }
   });
@@ -25,6 +27,7 @@ describe("element insertion defaults", () => {
 
       expect(config.attributes).toBeTypeOf("object");
       expect(config.style).toBeTypeOf("object");
+      expect(Array.isArray(config.styleClass)).toBe(true);
       expect(Object.keys(config.attributes).filter((key) => key in config.style)).toEqual([]);
     }
   });
@@ -36,6 +39,7 @@ describe("element insertion defaults", () => {
       expect(config.properties).toEqual(baseComponents[name].defaultProperties);
       expect(config.attributes).toEqual({});
       expect(config.style).toEqual({});
+      expect(config.styleClass).toEqual([]);
     }
   });
 
@@ -44,7 +48,9 @@ describe("element insertion defaults", () => {
       attributes: {},
       properties: {},
       style: {},
+      styleClass: [],
     });
+    expect(getDefaultElementStyleClass("user-component", {})).toEqual([]);
   });
 
   it("moves duplicate svg keys into style", () => {

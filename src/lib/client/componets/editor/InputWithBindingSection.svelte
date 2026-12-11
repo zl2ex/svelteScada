@@ -53,6 +53,7 @@
   let focusedField = $state<string | null>(null);
   let focusedDescription = $state<string | null>(null);
 
+  $inspect(newKeyFocus);
   /**
    * Validates and adds a new property row.
    */
@@ -66,7 +67,6 @@
     newDescription = "";
     newRequired = false;
   }
-
 </script>
 
 <div class="flex flex-col gap-2">
@@ -105,9 +105,9 @@
         {propertyKeys}
         showOverrideIndicator={mode === "tag" && showOverrideIndicator}
         overridden={row.overridden}
-        onOverrideClear={
-          mode === "tag" && showOverrideIndicator ? () => onOverrideClear?.(row) : undefined
-        }
+        onOverrideClear={mode === "tag" && showOverrideIndicator
+          ? () => onOverrideClear?.(row)
+          : undefined}
         onValueCommit={(value) => onValueCommit(row, value)}
         onBindingSave={mode === "element" && onBindingSave
           ? (expression) => onBindingSave?.(row, expression)
@@ -154,7 +154,7 @@
         </div>
         {#if onDescriptionCommit}
           <input
-            class="h-7 min-w-0 py-0 px-2 hover:outline hover:outline-1 hover:outline-surface-400-600"
+            class="h-7 min-w-0 py-0 px-2 hover:outline-1 rounded-base hover:outline-surface-400-600"
             class:input={focusedDescription === row.key}
             class:bg-inherit={focusedDescription !== row.key}
             class:border-transparent={focusedDescription !== row.key}
@@ -174,7 +174,7 @@
     <div class="flex flex-col gap-1">
       <div class="flex gap-1">
         <input
-          class="h-7 min-w-0 flex-1 py-0 px-2 hover:outline hover:outline-1 hover:outline-surface-400-600"
+          class="h-7 min-w-0 flex-1 py-0 px-2 hover:outline-1 rounded-base hover:outline-surface-400-600"
           class:input={focusedField === "newKey"}
           class:bg-inherit={focusedField !== "newKey"}
           class:border-transparent={focusedField !== "newKey"}
@@ -187,7 +187,7 @@
         />
         {#if mode === "definition"}
           <input
-            class="h-7 min-w-0 flex-1 py-0 px-2 hover:outline hover:outline-1 hover:outline-surface-400-600"
+            class="h-7 min-w-0 flex-1 py-0 px-2 hover:outline-1 rounded-base hover:outline-surface-400-600"
             class:input={focusedField === "newValue"}
             class:bg-inherit={focusedField !== "newValue"}
             class:border-transparent={focusedField !== "newValue"}
@@ -211,7 +211,7 @@
       </div>
       {#if mode === "definition"}
         <input
-          class="h-7 min-w-0 py-0 px-2 hover:outline hover:outline-1 hover:outline-surface-400-600"
+          class="h-7 min-w-0 py-0 px-2 hover:outline-1 rounded-base hover:outline-surface-400-600"
           class:input={focusedField === "newDescription"}
           class:bg-inherit={focusedField !== "newDescription"}
           class:border-transparent={focusedField !== "newDescription"}

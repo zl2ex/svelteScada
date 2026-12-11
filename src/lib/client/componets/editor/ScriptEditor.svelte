@@ -60,7 +60,7 @@
       const module = await import("$lib/client/editor/script/monaco");
       if (cancelled) return;
 
-      const { configureMonaco, monaco, updateScriptPropertyKeys } = module;
+      const { configureMonaco, monaco, resolveMonacoTheme, updateScriptPropertyKeys } = module;
       configureMonaco();
       monacoModule = module;
       if (propertyKeys) updateScriptPropertyKeys(scope, propertyKeys);
@@ -74,7 +74,7 @@
 
       const nextEditor = monaco.editor.create(container, {
         model: nextModel,
-        theme: "vs-dark",
+        theme: resolveMonacoTheme(),
         automaticLayout: true,
         minimap: { enabled: false },
         lineNumbers: "on",

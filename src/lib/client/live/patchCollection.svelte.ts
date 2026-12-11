@@ -26,6 +26,7 @@ export type PatchOp = TravelPatches["patches"][number][number];
 export interface PatchPayload {
   patches: Ops;
   versions?: Record<string, number>;
+  reset?: boolean;
 }
 
 export interface PatchCollectionOptions<T extends Identifiable, E extends NeverThrowError> {
@@ -115,6 +116,9 @@ export class PatchCollection<T extends Identifiable, E extends NeverThrowError> 
     this.#unsubscribePatches = options.subscribePatches((payload) => {
       if (!payload) return;
       this.mutateStateWithoutHistory((state) => {
+        if (payload.reset) {
+          for (const id of Object.keys(state)) delete state[id];
+        }
         const merged = attempt(() => apply(state, payload.patches, { mutable: true }));
         if (merged.isErr) {
           this.syncError = {

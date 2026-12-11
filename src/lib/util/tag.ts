@@ -21,3 +21,13 @@ export function isTagOptions(node: object): node is TagOptionsInput {
 export function isUdtTag(node: TagOptionsInput) {
   return node.udtDefinitionId != null;
 }
+
+/**
+ * Returns whether a tag represents a UDT definition or child instance.
+ *
+ * @param tag - tag options to inspect
+ * @returns true when the tag is linked to a UDT definition
+ */
+export function isUdtInstance(tag: TagOptionsInput): boolean {
+  return Boolean(tag.udtDefinitionChildId || tag.udtDefinitionId || tag.parentTagId);
+}

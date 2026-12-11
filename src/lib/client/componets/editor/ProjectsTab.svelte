@@ -1506,7 +1506,7 @@
               {@render projectLabel(node.project)}
             </TreeView.BranchText>
             <button
-              class="p-2 rounded-full hover:bg-surface-300-700"
+              class="btn p-2 rounded-full"
               title="New root page"
               onclick={(event) => {
                 event.stopPropagation();

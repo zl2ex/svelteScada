@@ -4,7 +4,6 @@ import { ClosureTable } from "./closureTable";
 
 export type ElementClosureNode = ElementSelect & {
   parentId: string | null;
-  path: string;
 };
 
 /**

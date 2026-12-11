@@ -1,17 +1,11 @@
 import { type ClosureTableNode } from "$lib/server/sqlite/util/tagClosureTable";
 import { guard, live, LiveError } from "svelte-realtime/server";
-import { folderManager, tagManager, udtManager } from "../hooks.server";
+import { folderManager, tagManager } from "../hooks.server";
 import { tagFoldersClosureTable } from "$lib/server/sqlite/util/tagClosureTable";
 import { logger } from "$lib/server/pino/logger";
 import type { PatchOp, PatchPayload } from "$lib/client/live/patchCollection.svelte";
 import { wireErr, wireOk, type NeverThrowError, type WireResult } from "$lib/util/neverThrow";
 import { assertLiveCan } from "$lib/server/auth/authorize";
-import {
-  publishTagReferenceUpdates,
-  rewritePersistedTagReferences,
-  type TagReferenceUpdateResult,
-} from "$lib/server/tag/tagReferenceManager";
-import { diffTagPathMappings } from "$lib/tagReferenceRewrite";
 
 /**
  * Guard that requires an authenticated user who can read tag folders.
@@ -71,7 +65,6 @@ export const applyTagFolderPatches = live(
     const value = patch.value as ClosureTableNode;
     const action = patch.op === "add" ? "create" : patch.op === "remove" ? "delete" : "update";
     assertLiveCan(ctx.user, action, "TagFolder");
-    const pathsBefore = patch.op === "replace" ? tagManager.getAllTagPaths() : null;
     if (patch.op == "add") {
       const result = folderManager.createFolder(value);
       if (result.isErr()) {
@@ -91,7 +84,7 @@ export const applyTagFolderPatches = live(
 
       const removedTagIds = tagManager.removeTagsInFolders(folderIds);
       if (removedTagIds.length > 0) {
-        ctx.publish("tag-patches", "created", {
+        ctx.publish("tag-patches", "set", {
           patches: removedTagIds.map((tagId) => ({ op: "remove", path: [tagId] })),
         });
       }
@@ -113,8 +106,6 @@ export const applyTagFolderPatches = live(
           console.error(result.error);
           return wireErr(result.error);
         }
-        // a moved folder changes the full path of every tag under it
-        tagManager.rebuildPaths();
       }
 
       if (opcuaFolder.node.name !== value.name) {
@@ -123,26 +114,10 @@ export const applyTagFolderPatches = live(
           console.error(result.error);
           return wireErr(result.error);
         }
-        // a renamed folder changes the full path of every tag under it
-        tagManager.rebuildPaths();
       }
     }
 
-    let referenceUpdates: TagReferenceUpdateResult | undefined;
-    if (pathsBefore) {
-      const mappings = diffTagPathMappings(pathsBefore, tagManager.getAllTagPaths());
-      if (mappings.length > 0) {
-        const rewritten = rewritePersistedTagReferences(mappings, { tagManager, udtManager });
-        if (rewritten.isErr()) {
-          logger.error(rewritten.error);
-        } else {
-          referenceUpdates = rewritten.value;
-        }
-      }
-    }
-
-    ctx.publish("tag-folder-patches", "created", { patches: [patch] });
-    if (referenceUpdates) publishTagReferenceUpdates(ctx, referenceUpdates);
+    ctx.publish("tag-folder-patches", "set", { patches: [patch] });
     return wireOk({ ok: true });
   },
 );

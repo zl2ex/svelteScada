@@ -1,5 +1,8 @@
-import type { TagMapEntry, TagMapStatus } from "$lib/client/live/tagMap.svelte";
-import type { ClientTagValue } from "$lib/server/tag/tag";
+import type {
+  ClientTagValueWithPath,
+  TagMapEntry,
+  TagMapStatus,
+} from "$lib/client/live/tagMap.svelte";
 import { clonePlain } from "$lib/client/editor/script/plainData";
 import {
   evaluateSandboxExpression,
@@ -8,7 +11,7 @@ import {
 import { ok, type Result } from "neverthrow";
 
 export type TagRead = (lookup: string) => TagMapEntry | undefined;
-export type TagValueRead = (lookup: string) => ClientTagValue | undefined;
+export type TagValueRead = (lookup: string) => ClientTagValueWithPath | undefined;
 export type TagStatusRead = (lookup: string) => TagMapStatus;
 
 export type BindingContext = {

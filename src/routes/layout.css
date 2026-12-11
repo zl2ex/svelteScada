@@ -9,16 +9,36 @@
 @plugin "@tailwindcss/forms";
 
 /*@custom-variant dark (&:where([color-scheme="dark"]));*/
-:root[color-scheme="dark"] {
+:root {
   color-scheme: dark;
+  --hover-brightness: 115%;
+  --active-brightness: 90%;
+  --focus-visible-brightness: 90%;
 }
 
 :root[color-scheme="light"] {
   color-scheme: light;
+  --hover-brightness: 104%;
+  --active-brightness: 96%;
+  --focus-visible-brightness: 96%;
 }
 
 /* custom syntax highlighting font 
   https://blog.glyphdrawing.club/ */
+
+@font-palette-values --myCustomPalette {
+  font-family: "FontWithASyntaxHighlighter";
+  override-colors:
+    0 #569cd6,
+    /* keywords, {} */ 1 #608b4e,
+    /* comments */ 2 #9cdcfe,
+    /* literals */ 3 #b5cea8,
+    /* numbers */ 4 #8f6c1b,
+    /* functions, [] */ 5 #9cdcfe,
+    /* js others */ 6 black,
+    /* not in use */ 7 #ce9178,
+    /* inside quotes, css properties, few chars */ 8 #9cdcfe /* few chars */;
+}
 @font-face {
   font-family: "FontWithASyntaxHighlighter";
   src: url("./FontWithASyntaxHighlighter-Regular.woff2") format("woff2");
@@ -33,9 +53,43 @@
   color: var(--color-surface-950-50);
 }
 
+.select:not(:disabled):hover,
+.input:not(:disabled):hover,
+.textarea:not(:disabled):hover,
+.input-group:not(:disabled):hover,
+.btn:not(:disabled):hover,
+.btn-icon:not(:disabled):hover {
+  filter: brightness(var(--hover-brightness));
+}
+
+.select:not(:disabled):active,
+.input:not(:disabled):active,
+.textarea:not(:disabled):active,
+.input-group:not(:disabled):active,
+.btn:not(:disabled):active,
+.btn-icon:not(:disabled):active {
+  filter: brightness(var(--active-brightness));
+}
+
+.select:not(:disabled):focus-visible,
+.input:not(:disabled):focus-visible,
+.textarea:not(:disabled):focus-visible,
+.input-group:not(:disabled):focus-visible,
+.btn:not(:disabled):focus-visible,
+.btn-icon:not(:disabled):focus-visible {
+  /*background-color: oklch(from var(--color-surface-100-900) calc(l * 1.1) c h);*/
+  filter: brightness(var(--focus-visible-brightness));
+}
+
 html,
 body {
   @apply h-svh;
+}
+
+/* Search match highlight query in results */
+::highlight(search-highlight) {
+  background-color: oklch(from var(--color-primary-700-300) l c h / 0.5);
+  text-decoration: underline;
 }
 
 /* Remove arrows on number input */
@@ -55,29 +109,52 @@ input[list]::-webkit-calendar-picker-indicator {
 }
 
 /* skeleton <TreeView> change selected apperance */
-[data-scope="tree-view"] [data-part="item"][data-selected],
-[data-scope="tree-view"] [data-part="branch-control"][data-selected] {
-  /*background-color: light-dark(var(--color-primary-300), var(--color-primary-800));*/
+[data-scope="tree-view"][data-part="item"][data-selected],
+[data-scope="tree-view"][data-part="branch-control"][data-selected] {
   color: var(--color-surface-950-50);
-  background-color: var(--color-primary-200-800);
+  background-color: var(--color-primary-400-600);
+}
+[data-scope="tree-view"][data-part="item"]:hover,
+[data-scope="tree-view"][data-part="branch-control"]:hover {
+  filter: brightness(var(--hover-brightness));
 }
 
+[data-scope="tree-view"][data-part="item"]:active,
+[data-scope="tree-view"][data-part="branch-control"]:active {
+  filter: brightness(var(--active-brightness));
+}
+
+/* skeleton <Tabs> change selected apperance */
+[data-scope="tabs"][data-part="indicator"] {
+  background: var(--color-primary-600-400);
+}
+
+[data-scope="tabs"][data-part="trigger"]:hover {
+  background-color: var(--color-surface-100-900);
+  filter: brightness(var(--hover-brightness));
+}
+
+[data-scope="tabs"][data-part="trigger"]:active {
+  filter: brightness(var(--active-brightness));
+}
+
+/* skeleton <Toast> change apperance */
 [data-scope="toast"] {
   &[data-type="success"] {
-    border: 1px solid color-mix(in oklab, var(--color-success-500) 50%, transparent);
-    background-color: color-mix(in oklab, var(--color-success-300-700) 20%, transparent);
+    border: 1px solid oklch(from var(--color-success-500) l c h / 0.5);
+    background-color: oklch(from var(--color-success-300-700) l c h / 0.2);
     color: var(--color-success-600-400);
   }
 
   &[data-type="warning"] {
-    border: 1px solid color-mix(in oklab, var(--color-warning-500) 50%, transparent);
-    background-color: color-mix(in oklab, var(--color-warning-300-700) 20%, transparent);
+    border: 1px solid oklch(from var(--color-warning-500) l c h / 0.5);
+    background-color: oklch(from var(--color-warning-300-700) l c h / 0.2);
     color: var(--color-warning-600-400);
   }
 
   &[data-type="error"] {
-    border: 1px solid color-mix(in oklab, var(--color-error-500) 50%, transparent);
-    background-color: color-mix(in oklab, var(--color-error-300-700) 20%, transparent);
+    border: 1px solid oklch(from var(--color-error-500) l c h / 0.5);
+    background-color: oklch(from var(--color-error-300-700) l c h / 0.2);
     color: var(--color-error-600-400);
   }
 }
@@ -86,11 +163,6 @@ input[list]::-webkit-calendar-picker-indicator {
 [data-drop="inside"] {
   outline: 2px solid var(--color-primary-500);
   outline-offset: -2px;
-}
-
-/* skeleton <Tabs> change selected apperance */
-[data-scope="tabs"][data-part="indicator"] {
-  background: var(--color-primary-400-600);
 }
 
 /* custom moveable control handles */
@@ -120,7 +192,6 @@ input[list]::-webkit-calendar-picker-indicator {
 
 .moveable-control:hover {
   /* outline: 1px solid var(--custom-moveable-color) !important;*/
-
   outline-offset: 0;
   background-color: color-mix(in srgb, var(--color-surface-200-800) 50%, transparent) !important;
 }

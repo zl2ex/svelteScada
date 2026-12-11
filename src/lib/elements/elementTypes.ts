@@ -8,6 +8,7 @@ import type {
   z_ElementStyle,
 } from "./elementValidation";
 import type { z } from "zod";
+import { htmlTagsWithoutChildren } from "./htmlTags";
 
 export const elementKinds = ["html", "svg", "base-component", "user-component"] as const;
 
@@ -31,6 +32,10 @@ export type ElementRecord = Omit<ElementSelect, "pageId" | "userComponentId"> & 
 
 export type ElementOwner =
   { type: "page"; pageId: string } | { type: "userComponent"; userComponentId: string };
+
+export type WorkspaceElement = ElementRecord & {
+  owner: ElementOwner;
+};
 
 export const routeSegmentPattern = /^[a-z0-9][a-z0-9-]*$/;
 
@@ -62,15 +67,28 @@ export function elementStyleToString(style: ElementStyle) {
 export type ElementShape = Pick<ElementRecord, "kind" | "tag">;
 
 /**
+ * Checks whether an HTML element can contain child elements.
+ *
+ * @param element - Element shape to inspect
+ * @returns True for HTML elements that are not void or text-only; false otherwise
+ */
+export function isHtmlContainer(element: ElementShape | null | undefined) {
+  return (
+    !!element &&
+    element.kind === "html" &&
+    !!element.tag &&
+    !htmlTagsWithoutChildren.has(element.tag)
+  );
+}
+
+/**
  * Checks whether an element can contain child elements.
  *
  * @param element - Element shape to inspect
- * @returns True for div, svg, and g containers; false otherwise or when null
+ * @returns True for child-capable HTML elements and svg/g containers; false otherwise
  */
 export function isContainerElement(element: ElementShape | null | undefined) {
-  return (
-    !!element && ((element.kind === "html" && element.tag === "div") || isSvgContainer(element))
-  );
+  return isHtmlContainer(element) || isSvgContainer(element);
 }
 
 /**
@@ -129,7 +147,7 @@ export function elementParentError(child: ElementShape, parent: ElementShape | n
   }
   if (!parent) return null;
   if (!isContainerElement(parent)) {
-    return "parent element is not a div, svg, or g container";
+    return "parent element cannot contain child elements";
   }
   if (isSvgContainer(parent) && child.kind !== "svg") {
     return "<svg> and <g> containers may only contain SVG elements";

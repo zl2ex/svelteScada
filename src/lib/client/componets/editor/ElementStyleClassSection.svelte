@@ -117,11 +117,7 @@
     <span class="opacity-40">{applied.length}</span>
   </div>
 
-  <Autocomplete
-    items={available}
-    placeholder="Search theme classes…"
-    onSelect={addClass}
-  />
+  <Autocomplete items={available} placeholder="Search theme classes…" onSelect={addClass} />
 
   {#if applied.length === 0}
     <p class="opacity-50">No style classes applied.</p>
@@ -132,7 +128,7 @@
     <div class="flex flex-col gap-1 rounded border border-surface-200-800 p-1.5">
       <div class="flex items-center gap-1">
         <code
-          class="min-w-0 flex-1 bg-primary-100-900 truncate"
+          class="min-w-0 flex-1 pt-1 bg-primary-100-900 truncate"
           class:bg-surface-300-700={!result.result}
         >
           .{className}
@@ -148,11 +144,11 @@
         />
         <button
           type="button"
-          class="btn-icon btn-sm preset-tonal"
+          class="btn px-2 hover:bg-surface-400-600"
           title={`Remove ${className}`}
           onclick={() => removeClass(className)}
         >
-          <Trash2Icon class="size-3.5" />
+          <Trash2Icon class="size-3.5 opacity-60" />
         </button>
       </div>
     </div>

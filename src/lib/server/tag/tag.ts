@@ -178,7 +178,7 @@ export type ChangeListener = (
 export type StatusCodeName = Exclude<keyof typeof StatusCodes, "prototype">;
 
 // the client-facing representation of a healthy tag
-export type ClientTagValue = Pick<Tag, "id" | "name" | "value" | "options" | "path"> & {
+export type ClientTagValue = Pick<Tag, "id" | "name" | "value" | "options"> & {
   statusString: StatusCodeName;
   children?: ClientTagValue[];
 };
@@ -193,7 +193,6 @@ export type FailedTag = NeverThrowError & {
 export class Tag {
   id: string;
   name: string;
-  path: string = "";
   opcuaServer: OPCUAServer;
   opcuaFolder: OpcuaFolder;
   options: TagOptionsInput;
@@ -576,7 +575,6 @@ export class Tag {
       id: this.id,
       name: this.name,
       value: this.value,
-      path: this.path,
       statusString: this.statusCode.name as StatusCodeName,
       options: this.options,
       ...(children.length > 0 ? { children } : {}),
@@ -774,7 +772,7 @@ export class Tag {
       if (written.isErr) {
         return err({
           reason: "TAG_INITAL_VALUE_DB_FAILED",
-          cause: `[Tag] #update() ${this.id} ${this.name} ${this.path} failed to write initalValue: ${errorToString(written.error)}`,
+          cause: `[Tag] #update() ${this.id} ${this.name} failed to write initalValue: ${errorToString(written.error)}`,
           // cause: errorToString(written.error),
           options: this.options,
         } as const satisfies FailedTag);
@@ -859,7 +857,7 @@ export class Tag {
     );
     if (written.isErr) {
       logger.error(
-        `[Tag] #trend() ${this.id} ${this.name} ${this.path} failed to write trend: ${errorToString(written.error)}`,
+        `[Tag] #trend() ${this.id} ${this.name} failed to write trend: ${errorToString(written.error)}`,
       );
       return;
     }

@@ -4,13 +4,13 @@ export { commitOrRevert, type CommitOrRevertOptions } from "./commitOrRevert";
  * Focuses and selects an input when it mounts.
  *
  * @param node - input or textarea element to focus
- * @param [disabled] - skip focusing when true (defaults to false)
+ * @param [enabled] - focusing when true (defaults to true)
  */
 export function focusOnMount(
   node: HTMLInputElement | HTMLTextAreaElement,
-  disabled: boolean = false,
+  enabled: boolean = true,
 ) {
-  if (disabled) return;
+  if (!enabled) return;
   node.focus();
   requestAnimationFrame(() => node.select());
 }

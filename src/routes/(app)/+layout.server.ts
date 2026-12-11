@@ -1,4 +1,5 @@
 import { tagManager } from "../../hooks.server";
+import { tagFoldersClosureTable, type ClosureTableNode } from "$lib/server/sqlite/util/tagClosureTable";
 import type { TagOptionsInput } from "$lib/server/tag/tag";
 import { assertCan } from "$lib/server/auth/authorize";
 
@@ -6,7 +7,7 @@ import { assertCan } from "$lib/server/auth/authorize";
  * Load the current user, tag options and tag paths for the app shell.
  *
  * @param locals - the request locals containing the user's ability
- * @returns the user, a tag-options map keyed by tag id, and a tag-path map
+ * @returns the user, tag options keyed by id, and tag folders keyed by id
  */
 export async function load({ locals }) {
   assertCan(locals.ability, "read", "Tag");
@@ -16,12 +17,14 @@ export async function load({ locals }) {
     return tag.value.options;
   });
 
-  const tagPaths = tagManager.getAllTagInstances().reduce(
-    (map, tag) => {
-      map[tag.id] = tag.path;
+  const folderResult = tagFoldersClosureTable.getAll();
+  if (folderResult.isErr()) throw folderResult.error;
+  const tagFolders = folderResult.value.reduce(
+    (map, folder) => {
+      map[folder.id] = folder;
       return map;
     },
-    {} as Record<string, string>,
+    {} as Record<string, ClosureTableNode>,
   );
 
   return {
@@ -33,6 +36,6 @@ export async function load({ locals }) {
       },
       {} as Record<string, TagOptionsInput>,
     ),
-    tagPaths,
+    tagFolders,
   };
 }

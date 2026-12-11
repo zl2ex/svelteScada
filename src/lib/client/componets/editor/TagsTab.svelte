@@ -33,8 +33,7 @@
   import { z_TagFolderNodeInsert } from "$lib/sqlite/tables/index";
   import { z_TagOptionsInsert } from "$lib/sqlite/tagOptions";
   import { browser } from "$app/env";
-  import { tagFolderPatches, applyTagFolderPatches } from "$live/tag-folder";
-  import { PatchCollection } from "$lib/client/live/patchCollection.svelte";
+  import type { PatchCollection } from "$lib/client/live/patchCollection.svelte";
   import type { BaseTypeStrings, TagOptionsInput } from "$lib/server/tag/tag";
   import { onMount, untrack } from "svelte";
   import TagInput from "$lib/client/componets/scada/TagInput.svelte";
@@ -66,11 +65,12 @@
   import { isTagOptions, isUdtTag } from "$lib/util/tag";
   import { inheritedTagFieldValue } from "$lib/client/editor/udtOverrides";
   import { tagPropertyKeys } from "$lib/client/editor/propertyKeys";
+  //import { updateScriptTagPaths } from "$lib/client/editor/script/monaco";
 
   let {
-    tagFolders,
+    tagFolderPatchesCollection,
   }: {
-    tagFolders: Record<string, ClosureTableNode>;
+    tagFolderPatchesCollection: PatchCollection<ClosureTableNode, NeverThrowError>;
   } = $props();
 
   const editor = getEditorContext();
@@ -94,39 +94,11 @@
     ),
   );
 
-  let tagFolderPatchesCollection = $state(
-    new PatchCollection<ClosureTableNode, NeverThrowError>({
-      initial: tagFolders,
-      applyPatch: applyTagFolderPatches,
-      subscribePatches: (notify) => {
-        // adapt tagPatches' store .subscribe() to the (payload) => void shape;
-        // the store value is `PatchPayload | undefined | { error }` - map
-        // undefined / transport errors to the null "no payload" signal
-        const unsubscribe = tagFolderPatches.subscribe((payload) => {
-          if (!payload || "error" in payload) {
-            notify(null);
-            return;
-          }
-          notify(payload);
-        });
-        return unsubscribe; // svelte stores' subscribe() already returns an unsubscribe fn
-      },
-      maxHistory: 50,
-      onMutation: () => undoManager.recordMutation("folders"),
-      onError: (e) => console.error("Folder sync error:", e),
-    }),
-  );
-
-  undoManager.register("folders", tagFolderPatchesCollection);
-
-  onMount(() => {
-    rebuildUdtInstances(tagPatchesCollection, udtDefinitionsCollection);
-
-    return () => {
-      undoManager.unregister("folders");
-      tagFolderPatchesCollection.dispose();
-    };
-  });
+  // onMount(() => {
+  //   // TD WIP not sure if we need to rebuild on load - probably do
+  //   console.debug(udtDefinitionsCollection.state);
+  //   rebuildUdtInstances(tagPatchesCollection, udtDefinitionsCollection);
+  // });
 
   /**
    * Returns the effective property map stored on the tag row.
@@ -269,20 +241,21 @@
   }
 
   /**
-   * Saves edits to selected tags.
+   * Saves edits to a set of tags.
    * UDT rows write effective values to the top level and keep explicit override differences
    * in `udtOverrides` for indicators and later reset behavior.
    *
-   * @param changes - partial tag fields to apply to every selected tag
+   * @param tags - tags to update
+   * @param changes - partial tag fields to apply to every tag
    */
-  function saveSelectedTags(changes: Partial<Omit<TagOptionsInput, "id">>) {
-    if (selectedTags.length === 0) return;
+  function saveTagsConfig(tags: TagOptionsInput[], changes: Partial<Omit<TagOptionsInput, "id">>) {
+    if (tags.length === 0) return;
 
     const rebuildChildren = "dataType" in changes || "properties" in changes;
 
     undoManager.beginTransaction();
     tagPatchesCollection.updateMany(
-      selectedTags.map((tag) => {
+      tags.map((tag) => {
         const next = resolvedTagConfig({ ...tag, ...changes });
 
         if (!isUdtInstance(tag)) {
@@ -333,6 +306,15 @@
     if (rebuildChildren) {
       rebuildUdtInstances(tagPatchesCollection, udtDefinitionsCollection);
     }
+  }
+
+  /**
+   * Saves edits to selected tags.
+   *
+   * @param changes - partial tag fields to apply to every selected tag
+   */
+  function saveSelectedTags(changes: Partial<Omit<TagOptionsInput, "id">>) {
+    saveTagsConfig(selectedTags, changes);
   }
 
   /**
@@ -726,6 +708,38 @@
   }
 
   /**
+   * Returns the folder and tag items a drag should move. When the dragged node is
+   * part of the selection, the whole selection moves; otherwise only the dragged node.
+   *
+   * @param payload - drag payload for the node being dragged
+   * @returns folders and tags to move
+   */
+  function dragItems(payload: TreeDragPayload) {
+    const selected = getSelectedItems();
+    const draggedIsSelected =
+      selected.folders.some((folder) => folder.id === payload.id) ||
+      selected.tags.some((tag) => tag.id === payload.id);
+    return draggedIsSelected ? selected : collectItems([payload.id]);
+  }
+
+  /**
+   * Returns whether a set of dragged items may be dropped on a folder.
+   *
+   * @param items - folders and tags being moved
+   * @param targetId - destination folder id
+   * @returns true when the drop is allowed
+   */
+  function canDropItemsOnFolder(
+    items: { folders: ClosureTableNode[]; tags: TagOptionsInput[] },
+    targetId: string,
+  ) {
+    if (items.folders.length === 0 && items.tags.length === 0) return false;
+    return !items.folders.some(
+      (folder) => folder.id === targetId || isFolderDescendant(targetId, folder.id),
+    );
+  }
+
+  /**
    * Returns whether the current drag payload may be dropped on a folder.
    *
    * @param targetId - destination folder id
@@ -733,10 +747,8 @@
    */
   function canDropOnFolder(targetId: string) {
     if (!dragging) return false;
-    if (dragging.kind === "tag") return true;
-    if (dragging.kind !== "tag-folder") return false;
-    if (dragging.id === targetId) return false;
-    return !isFolderDescendant(targetId, dragging.id);
+    if (dragging.kind !== "tag" && dragging.kind !== "tag-folder") return false;
+    return canDropItemsOnFolder(dragItems(dragging), targetId);
   }
 
   /**
@@ -777,7 +789,9 @@
   }
 
   /**
-   * Moves or reparents the dragged tag or folder into the target folder.
+   * Moves or reparents the dragged tags and folders into the target folder.
+   * When the dragged node is part of the selection, every selected item moves.
+   * Selected descendants of a selected folder are skipped because they move with it.
    *
    * @param ev - drop event
    * @param targetFolder - folder receiving the drop
@@ -788,38 +802,64 @@
       clearTagDrag();
       return;
     }
-    if (payload.kind === "tag-folder") {
-      if (payload.id === targetFolder.id) {
-        ev.stopPropagation();
-        clearTagDrag();
-        return;
-      }
-      if (isFolderDescendant(targetFolder.id, payload.id)) {
-        ev.stopPropagation();
-        clearTagDrag();
-        return;
-      }
+    if (payload.kind !== "tag" && payload.kind !== "tag-folder") {
+      clearTagDrag();
+      return;
+    }
+
+    const items = dragItems(payload);
+    if (!canDropItemsOnFolder(items, targetFolder.id)) {
+      ev.stopPropagation();
+      clearTagDrag();
+      return;
     }
 
     ev.preventDefault();
     ev.stopPropagation();
 
-    if (payload.kind === "tag") {
-      const staging = stagingTags[payload.id];
-      if (staging) {
-        staging.folderId = targetFolder.id;
-      } else {
-        const tag = tagPatchesCollection.state[payload.id];
-        if (tag) saveTagConfig(tag, { folderId: targetFolder.id });
-      }
-    } else if (payload.kind === "tag-folder") {
-      const staging = stagingFolders[payload.id];
-      if (staging) {
-        staging.parentId = targetFolder.id;
-      } else {
-        tagFolderPatchesCollection.update(payload.id, { parentId: targetFolder.id });
-      }
+    const folders = items.folders.filter(
+      (folder) =>
+        folder.id !== targetFolder.id &&
+        !items.folders.some(
+          (other) => other.id !== folder.id && isFolderDescendant(folder.id, other.id),
+        ),
+    );
+
+    const tags = items.tags.filter((tag) => {
+      const folderId = tag.folderId;
+      if (!folderId) return true;
+      return !folders.some(
+        (folder) => folderId === folder.id || isFolderDescendant(folderId, folder.id),
+      );
+    });
+
+    const foldersToMove = folders.filter((folder) => folder.parentId !== targetFolder.id);
+    const tagsToMove = tags.filter((tag) => tag.folderId !== targetFolder.id);
+
+    const stagedTags = tagsToMove.filter((tag) => stagingTags[tag.id]);
+    const savedTags = tagsToMove.filter((tag) => !stagingTags[tag.id]);
+    const stagedFolders = foldersToMove.filter((folder) => stagingFolders[folder.id]);
+    const savedFolders = foldersToMove.filter((folder) => !stagingFolders[folder.id]);
+
+    undoManager.beginTransaction();
+    for (const tag of stagedTags) {
+      stagingTags[tag.id].folderId = targetFolder.id;
     }
+    for (const folder of stagedFolders) {
+      stagingFolders[folder.id].parentId = targetFolder.id;
+    }
+    if (savedFolders.length > 0) {
+      tagFolderPatchesCollection.updateMany(
+        savedFolders.map((folder) => ({
+          id: folder.id,
+          changes: { parentId: targetFolder.id },
+        })),
+      );
+    }
+    if (savedTags.length > 0) {
+      saveTagsConfig(savedTags, { folderId: targetFolder.id });
+    }
+    undoManager.endTransaction();
 
     clearTagDrag();
   }
@@ -1281,6 +1321,7 @@
     if (current) {
       current.name = checkDuplicateFolderName(newName, current);
       tagFolderPatchesCollection.update(id, current);
+      //updateScriptTagPaths(tagValueMap.tagPaths);
       return;
     }
     // renaming a new staging node outside the patchesCollection
@@ -1289,6 +1330,7 @@
     delete stagingFolders[id];
     if (newName.trim()) {
       tagFolderPatchesCollection.add({ ...pending, name: newName.trim() });
+      //updateScriptTagPaths(tagValueMap.tagPaths);
     }
   }
 
@@ -1316,6 +1358,8 @@
     const current = tagPatchesCollection.state[id];
     if (current) {
       saveTagConfig(current, { name: newName });
+      // updateScriptTagPaths(tagValueMap.tagPaths);
+
       return;
     }
     // renaming a new staging tag outside the patchesCollection
@@ -1324,6 +1368,7 @@
     delete stagingTags[id];
     if (newName.trim()) {
       addResolvedTag({ ...pending, name: newName.trim() });
+      //updateScriptTagPaths(tagValueMap.tagPaths);
     }
   }
 
@@ -1800,7 +1845,7 @@
     <Menu.ContextTrigger class="w-full pb-12">
       <TreeView.Provider value={treeView}>
         <TreeView.Tree
-          class="w-full"
+          class="w-full p-2"
           onkeyup={handleTreeKeyup}
           oncontextmenu={handleTreeContextMenu}
           onpaste={(e) => {

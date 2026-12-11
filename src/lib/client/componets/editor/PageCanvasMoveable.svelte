@@ -379,8 +379,11 @@
       const item = records[state.element.id];
       if (!item) return;
       if (attributes) {
+        const nextStyle = { ...state.baseStyle };
+        if ("width" in attributes) delete nextStyle.width;
+        if ("height" in attributes) delete nextStyle.height;
         item.attributes = mergeAttributeChanges(state.baseAttributes, attributes);
-        item.style = { ...state.baseStyle };
+        item.style = nextStyle;
       } else {
         item.attributes = { ...state.baseAttributes };
         item.style = {

@@ -1,9 +1,6 @@
 <script lang="ts">
   import { ZoomInIcon, ZoomOutIcon } from "@lucide/svelte";
-  import {
-    MAX_CANVAS_ZOOM,
-    MIN_CANVAS_ZOOM,
-  } from "$lib/client/editor/canvasZoom";
+  import { MAX_CANVAS_ZOOM, MIN_CANVAS_ZOOM } from "$lib/client/editor/canvasZoom";
   import { getEditorContext } from "$lib/client/editor/editorContext";
 
   const editor = getEditorContext();

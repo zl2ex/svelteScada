@@ -1,9 +1,11 @@
 <script lang="ts">
+  import { BracesIcon } from "@lucide/svelte";
   import { getEditorContext } from "$lib/client/editor/editorContext";
   import type { ElementBindings } from "$lib/elements/elementTypes";
+  import { elementEventNames } from "$lib/elements/elementEvents";
   import { toast } from "$lib/client/toast.svelte";
-  import ScriptEditor from "./ScriptEditor.svelte";
-  import { commitOrRevert } from "$lib/client/util/use";
+  import Autocomplete from "../Autocomplete.svelte";
+  import ScriptEditorPopover from "./ScriptEditorPopover.svelte";
   import type { ScriptPropertyKeyInfo } from "$lib/client/editor/propertyKeys";
 
   let { propertyKeys }: { propertyKeys?: Iterable<ScriptPropertyKeyInfo> } = $props();
@@ -11,7 +13,6 @@
   const editor = getEditorContext();
   const eventNamePattern = /^[a-z][a-z0-9:_-]*$/i;
 
-  let open = $state(false);
   let events = $state<Array<{ name: string; script: string }>>([]);
   let newEventName = $state("");
 
@@ -66,9 +67,11 @@
 
   /**
    * Validates the new event name and appends an empty event row.
+   *
+   * @param [rawName] - Event name to add; defaults to the current input value.
    */
-  function addEvent() {
-    const name = newEventName.trim().replace(/^on/i, "").toLowerCase();
+  function addEvent(rawName = newEventName) {
+    const name = rawName.trim().replace(/^on/i, "").toLowerCase();
     if (!name) return;
     if (!eventNamePattern.test(name)) {
       toast({ kind: "error", title: "Invalid event name", description: name });
@@ -83,6 +86,17 @@
   }
 
   /**
+   * Updates an event script and persists the remaining events.
+   *
+   * @param name - Event name to update.
+   * @param script - New script contents.
+   */
+  function saveEventScript(name: string, script: string) {
+    events = events.map((item) => (item.name === name ? { ...item, script } : item));
+    saveEvents(events);
+  }
+
+  /**
    * Removes an event by name and persists the remaining events.
    *
    * @param name - Event name to remove.
@@ -91,23 +105,14 @@
     events = events.filter((item) => item.name !== name);
     saveEvents(events);
   }
-
-  /**
-   * Adds the pending event when Enter is pressed.
-   *
-   * @param event - Keyboard event from the new event input.
-   */
-  function onNewEventKeydown(event: KeyboardEvent) {
-    if (event.key === "Enter") addEvent();
-  }
 </script>
 
-<div class="flex flex-col gap-2">
-  <button class="btn btn-sm preset-tonal self-start" onclick={() => (open = !open)}>
-    {open ? "Hide events" : "Show events"}
-  </button>
-
-  {#if open}
+<details open class="border-t border-surface-200-800">
+  <summary class="cursor-pointer select-none p-3 font-semibold opacity-80">
+    Events
+    <span class="ml-1 opacity-40">{events.length}</span>
+  </summary>
+  <div class="flex flex-col gap-2 px-3 pb-3">
     <div class="flex items-center justify-between">
       <span class="opacity-60">Events</span>
       <span class="opacity-40">preview only</span>
@@ -129,34 +134,48 @@
       .
     </p>
 
+    <div class="flex gap-1">
+      <div class="min-w-0 flex-1">
+        <Autocomplete
+          items={elementEventNames}
+          bind:value={newEventName}
+          placeholder="click"
+          onSelect={(name) => addEvent(name)}
+          onCommit={(name) => addEvent(name)}
+        />
+      </div>
+      <button class="btn btn-sm preset-tonal shrink-0" onclick={() => addEvent()}>Add</button>
+    </div>
+
+    {#if events.length === 0}
+      <p class="opacity-50">No events configured.</p>
+    {/if}
+
     {#each events as item (item.name)}
       <div class="rounded border border-surface-300-700 p-2 flex flex-col gap-1">
         <div class="flex items-center justify-between gap-2">
-          <code class="truncate">{item.name}</code>
-          <button class="btn btn-sm preset-tonal" onclick={() => removeEvent(item.name)}>
-            Remove
-          </button>
+          <code class="truncate" title={item.script}>{item.name}</code>
+          <div class="flex items-center gap-1">
+            <ScriptEditorPopover
+              title={`${item.name} event script`}
+              value={item.script}
+              scope="event"
+              contextDescription="event, writeTag(), goto(), and toast()"
+              {propertyKeys}
+              triggerClass="btn-icon btn-sm preset-tonal"
+              triggerTitle={`Edit ${item.name} event script`}
+              onSave={(script) => saveEventScript(item.name, script)}
+            >
+              {#snippet trigger()}
+                <BracesIcon class="size-3.5" />
+              {/snippet}
+            </ScriptEditorPopover>
+            <button class="btn btn-sm preset-tonal" onclick={() => removeEvent(item.name)}>
+              Remove
+            </button>
+          </div>
         </div>
-        <ScriptEditor
-          value={item.script}
-          height="300px"
-          ariaLabel={`${item.name} event script`}
-          scope="event"
-          {propertyKeys}
-          onchange={(next) => (item.script = next)}
-          onblur={() => saveEvents(events)}
-        />
       </div>
     {/each}
-
-    <div class="flex gap-1">
-      <input
-        class="input placeholder:opacity-50 h-7 py-0 px-2 min-w-0"
-        bind:value={newEventName}
-        placeholder="click"
-        {@attach commitOrRevert(() => addEvent(), "string", undefined, { commitOnBlur: false })}
-      />
-      <button class="btn btn-sm preset-tonal shrink-0" onclick={addEvent}>Add</button>
-    </div>
-  {/if}
-</div>
+  </div>
+</details>

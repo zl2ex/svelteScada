@@ -192,7 +192,7 @@ export const applyDevicePatches = live(
       }
     }
 
-    ctx.publish("device-patches", "created", { patches: [patch] });
+    ctx.publish("device-patches", "set", { patches: [patch] });
 
     return wireOk({ ok: true });
   },

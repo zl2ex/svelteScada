@@ -3,14 +3,11 @@ import { tag_folders, tag_folder_paths, tags, type TagFolderSelect } from "$lib/
 import {
   ClosureTable,
   type ClosureTableNode as GenericClosureTableNode,
-  type ClosureTableNodeWithPath as GenericClosureTableNodeWithPath,
 } from "./closureTable";
 
 export type ClosureTableNode = TagFolderSelect & {
   parentId: string | null;
 };
-
-export type ClosureTableNodeWithPath = ClosureTableNode & { path: string };
 
 export { ClosureTable };
 
@@ -26,4 +23,3 @@ export const tagFoldersClosureTable = new ClosureTable<
 });
 
 export type TagClosureNode = GenericClosureTableNode<TagFolderSelect>;
-export type TagClosureNodeWithPath = GenericClosureTableNodeWithPath<TagFolderSelect>;

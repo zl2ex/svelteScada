@@ -96,7 +96,7 @@ export class UserComponentManager {
     const elementsByComponent: Record<string, Record<string, ElementRecord>> = {};
     for (const row of rows.value) {
       if (!row.userComponentId) continue;
-      const { pageId: _pageId, userComponentId: _userComponentId, path: _path, ...record } = row;
+      const { pageId: _pageId, userComponentId: _userComponentId, ...record } = row;
       const map = elementsByComponent[row.userComponentId] ?? {};
       map[row.id] = record;
       elementsByComponent[row.userComponentId] = map;

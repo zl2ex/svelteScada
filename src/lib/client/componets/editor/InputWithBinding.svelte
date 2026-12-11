@@ -1,12 +1,24 @@
 <script lang="ts">
   import { Trash2Icon } from "@lucide/svelte";
+  import { Portal, Popover } from "@skeletonlabs/skeleton-svelte";
+  import {
+    AlphaSlider,
+    ColorPreview,
+    HexInput,
+    HueSlider,
+    HueyRoot,
+    SaturationArea,
+    hueyColor,
+  } from "@hueycolor/svelte";
   import BindingEditor from "./BindingEditor.svelte";
+  import Autocomplete from "../Autocomplete.svelte";
   import { commitOrRevert, focusOnMount } from "$lib/client/util/use";
   import { boundStyle, boundTooltip } from "$lib/client/util/bindingStyle";
   import type { InputExtension } from "$lib/client/editor/elementBindingRows";
-  import { toHexColor } from "$lib/client/editor/elementAppearance";
   import type { ScriptPropertyKeyInfo } from "$lib/client/editor/propertyKeys";
+  import { attempt } from "$lib/util/attempt";
   import { onMount } from "svelte";
+  import { browser } from "$app/env";
 
   let {
     label,
@@ -21,7 +33,7 @@
     multiline = false,
     focus = false /** focus and select text when row is mounted*/,
     layout = "column",
-    input = { kind: "text" } as InputExtension,
+    input = { kind: "text" },
     suffix,
     showOverrideIndicator = false,
     overridden = false,
@@ -68,22 +80,100 @@
   let removable = $derived(!required);
   let showBinding = $derived(Boolean(onBindingSave && onBindingRemove));
   let displayedValue = $derived(isBound ? result : value);
-  let focused = $state(false);
+  let autocompleteValue = $state("");
+  let lastAutocompleteCommit: string | null = null;
+  let pickerColor = $state("#000000");
+  let pickerOpen = $state(false);
 
   let datalistSuggestions = $derived.by(() => {
-    if (input.kind === "autocomplete" || input.kind === "color") return input.suggestions ?? [];
+    if (input.kind === "color") return input.suggestions ?? [];
     return [];
+  });
+
+  let swatchColor = $derived(colorPickerFor(displayedValue));
+
+  $effect(() => {
+    autocompleteValue = displayedValue;
+    lastAutocompleteCommit = displayedValue;
   });
 
   onMount(() => onMounted?.());
 
   /**
-   * Toggles the active input styling when focus changes.
+   * Parses a string as a css varible
    *
-   * @param next - Whether the input is focused.
+   * @param value - css varible string to parse
+   * @returns A color string or null if no varible exists
    */
-  function setFocused(next: boolean) {
-    focused = next;
+  function parseCssVar(value: string) {
+    if (!browser) return null;
+
+    // extract --property from a string var(--property)
+    const regex = /var\s*\(\s*(--[^,\s)]+)/;
+    const match = value.match(regex);
+    if (!match) return null;
+    const propertyName = match[1];
+    /*
+
+    const rootElement = document.documentElement;
+    // 2. Get the computed styles for the root element
+    const rootStyles = window.getComputedStyle(rootElement);
+
+  */
+    const style = propertyName;
+
+    console.log(style);
+    return style;
+  }
+
+  /**
+   * Parses a color into a hex string, falling back to black.
+   *
+   * @param value - Color string to parse
+   * @returns A hex color string
+   */
+  function colorPickerFor(value: string) {
+    const prop = parseCssVar(value) ?? value;
+  }
+
+  /**
+   * Seeds the picker from the current displayed value.
+   *
+   * @param value - Current displayed color value
+   */
+  function syncPicker(value: string) {
+    const prop = colorPickerFor(value) ?? value;
+    const parsed = attempt(() => hueyColor(prop));
+    pickerColor = parsed.isOk ? parsed.data.toString() : "#000000";
+
+    console.debug(pickerColor);
+  }
+
+  /**
+   * Handles the color popover opening and closing.
+   *
+   * @param details - Popover open-state details
+   */
+  function handlePickerOpenChange(details: { open: boolean }) {
+    if (details.open) {
+      pickerOpen = true;
+      syncPicker(displayedValue);
+      return;
+    }
+
+    pickerOpen = false;
+    if (pickerColor !== displayedValue) onValueCommit(pickerColor);
+  }
+
+  /**
+   * Commits an autocomplete value once per distinct value.
+   *
+   * @param next - Value to commit
+   */
+  function commitAutocomplete(next: string) {
+    if (next === lastAutocompleteCommit) return;
+    lastAutocompleteCommit = next;
+    onValueCommit(next);
   }
 
   /**
@@ -135,7 +225,7 @@
         style={boundStyle(isBound)}
         use:indeterminate={Boolean(input.indeterminate) && !isBound}
         checked={isBound ? displayedValue === "true" : value === "true"}
-        {disabled}
+        disabled={disabled || isBound}
         onchange={(event) => onValueCommit(event.currentTarget.checked ? "true" : "false")}
       />
       {#if showOverrideIndicator}
@@ -164,72 +254,109 @@
     <div class="flex min-w-0 items-stretch gap-1 {layout === 'row' ? 'flex-1' : ''}">
       {#if input.kind === "select"}
         <select
-          class="h-7 min-w-0 flex-1 py-0 px-2 hover:outline-1 hover:outline-surface-400-600 rounded-base"
-          class:input={focused}
-          class:bg-inherit={!focused}
-          class:border-transparent={!focused}
+          class="focus-visible:select not-focus-visible:bg-inherit not-focus-visible:border-none h-8 min-w-0 flex-1 py-0.75 hover:outline-1 hover:outline-surface-400-600 invalid:opacity-50 rounded-base"
           value={displayedValue}
-          {disabled}
+          disabled={disabled || isBound}
+          // for setting :invalid selector when value = ""
+          required
           title={isBound ? boundTooltip : ""}
           style={boundStyle(isBound)}
-          onfocus={() => setFocused(true)}
-          onblur={() => setFocused(false)}
           onchange={(event) => onValueCommit(event.currentTarget.value)}
         >
           {#each input.options as option (option.value)}
-            <option value={option.value}>{option.label}</option>
+            <option value={option.value} disabled={option.value === ""}>{option.label}</option>
           {/each}
         </select>
       {:else if multiline}
         <textarea
-          class="min-w-0 flex-1 resize-y py-1 px-2 hover:outline-1 hover:outline-surface-400-600 rounded-base"
-          class:input={focused}
-          class:bg-inherit={!focused}
-          class:border-transparent={!focused}
-          rows="2"
+          class="focus-visible:textarea not-focus-visible:bg-inherit not-focus-visible:border-none not-focus-visible:h-10 min-w-0 flex-1 py-1 px-3 hover:outline-1 hover:outline-surface-400-600 rounded-container"
+          rows="5"
           value={displayedValue}
-          {disabled}
+          disabled={disabled || isBound}
           title={isBound ? boundTooltip : ""}
           style={boundStyle(isBound)}
-          use:focusOnMount={!focus}
+          use:focusOnMount={focus}
           placeholder={isBound ? "No result" : placeholder}
-          onfocus={() => setFocused(true)}
-          onblur={(event) => {
-            setFocused(false);
-            if (!isBound) onValueCommit(event.currentTarget.value);
+          onkeydown={(ev) => {
+            if (ev.key === "Escape") {
+              ev.currentTarget.value = displayedValue;
+              ev.currentTarget.blur();
+            }
+            if (ev.key === "Enter" && ev.ctrlKey) ev.currentTarget.blur();
+          }}
+          onblur={async (ev) => {
+            if (isBound) return;
+            if (ev.currentTarget.value === displayedValue) return;
+            const result = await onValueCommit(ev.currentTarget.value);
+            if (result === false) ev.currentTarget.value = displayedValue;
           }}></textarea>
+      {:else if input.kind === "autocomplete" && !isBound}
+        <div class="min-w-0 flex-1">
+          <Autocomplete
+            items={input.suggestions}
+            bind:value={autocompleteValue}
+            {placeholder}
+            disabled={disabled || isBound}
+            clearOnSelect={false}
+            {focus}
+            onSelect={(item) => commitAutocomplete(item)}
+            onCommit={(next) => commitAutocomplete(next)}
+          />
+        </div>
       {:else}
-        <div class="flex min-w-0 flex-1 items-stretch gap-1">
+        <div class="flex min-w-0 flex-1 items-center gap-1">
           <input
-            class="h-7 min-w-0 flex-1 py-0 px-2 placeholder:opacity-50 hover:outline-1 hover:outline-surface-400-600 rounded-base"
-            class:input={focused}
-            class:bg-inherit={!focused}
-            class:border-transparent={!focused}
+            class="focus-visible:input not-focus-visible:bg-inherit not-focus-visible:border-none h-7 min-w-0 flex-1 py-1 px-3 placeholder:opacity-50 hover:outline-1 hover:outline-surface-400-600 rounded-base"
             type={input.kind === "number" ? "number" : "text"}
             value={displayedValue}
             list={datalistSuggestions.length > 0 ? datalistId : undefined}
             min={input.kind === "number" ? input.min : undefined}
             max={input.kind === "number" ? input.max : undefined}
             step={input.kind === "number" ? input.step : undefined}
-            {disabled}
+            disabled={disabled || isBound}
             placeholder={isBound ? "No result" : placeholder}
             title={isBound ? boundTooltip : ""}
             style={boundStyle(isBound)}
-            use:focusOnMount={!focus}
-            onfocus={() => setFocused(true)}
-            onblur={() => setFocused(false)}
+            use:focusOnMount={focus}
             {@attach commitOrRevert((next) => onValueCommit(next))}
           />
 
           {#if input.kind === "color"}
-            <input
-              class="h-7 w-8 shrink-0 cursor-pointer rounded border border-surface-300-700 bg-transparent p-0"
-              type="color"
-              value={toHexColor(displayedValue)}
-              {disabled}
-              title="Pick color"
-              onchange={(event) => onValueCommit(event.currentTarget.value)}
-            />
+            <Popover
+              positioning={{ placement: "bottom-end" }}
+              onOpenChange={handlePickerOpenChange}
+            >
+              <Popover.Trigger
+                type="button"
+                class="h-full w-8 shrink-0 cursor-pointer rounded border border-surface-300-700 bg-transparent p-0"
+                style={`background-color: ${swatchColor}`}
+                disabled={disabled || isBound}
+                title="Pick color"
+                aria-label="Pick color"
+              />
+
+              <Portal>
+                <Popover.Positioner>
+                  <Popover.Content
+                    class="bg-surface-100-900 card border-surface-200-800 z-10 w-64 border p-3 shadow"
+                  >
+                    {#if pickerOpen}
+                      <div class="huey-picker flex flex-col gap-3">
+                        <HueyRoot bind:color={pickerColor}>
+                          <SaturationArea class="w-full" />
+                          <HueSlider />
+                          <AlphaSlider />
+                          <div class="flex items-center gap-2">
+                            <ColorPreview />
+                            <HexInput class="min-w-0 flex-1" alpha />
+                          </div>
+                        </HueyRoot>
+                      </div>
+                    {/if}
+                  </Popover.Content>
+                </Popover.Positioner>
+              </Portal>
+            </Popover>
           {/if}
 
           {#if datalistSuggestions.length > 0}
@@ -266,7 +393,7 @@
       {#if removable && onRemove}
         <button
           type="button"
-          class="btn-icon btn-sm hover:bg-surface-400-600"
+          class="btn px-2 hover:bg-surface-400-600"
           {disabled}
           title={description ? `${description} — remove ${label}` : `Remove ${label}`}
           onclick={onRemove}
@@ -277,3 +404,44 @@
     </div>
   </div>
 {/if}
+
+<style>
+  input,
+  select,
+  textarea,
+  datalist {
+    font-family: "FontWithASyntaxHighlighter";
+    font-palette: --myCustomPalette;
+  }
+
+  .huey-picker :global([huey-area]) {
+    --huey-area-width: 100%;
+    --huey-area-height: 160px;
+    --huey-area-radius: var(--radius-base);
+  }
+
+  .huey-picker :global([huey-slider-track]) {
+    --huey-slider-track-width: 100%;
+    --huey-slider-track-height: 12px;
+    margin-top: 8px;
+    border-radius: 9999px;
+  }
+
+  .huey-picker :global([huey-preview]) {
+    width: 1.75rem;
+    height: 1.75rem;
+    border-radius: var(--radius-base);
+  }
+
+  .huey-picker :global([huey-input="hex"]) {
+    width: 100%;
+    min-width: 0;
+    padding: 0.25rem 0.5rem;
+    border: 1px solid var(--color-surface-300-700);
+    border-radius: var(--radius-base);
+    background: var(--color-surface-100-900);
+    color: var(--color-surface-950-50);
+    font-family: "FontWithASyntaxHighlighter";
+    font-palette: --myCustomPalette;
+  }
+</style>

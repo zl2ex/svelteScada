@@ -4,12 +4,13 @@ import {
   elementParentError,
   findContainerInsertionTarget,
   isContainerElement,
+  isHtmlContainer,
   isSvgContainer,
 } from "./elementTypes";
 
 function shape(
   kind: ElementRecord["kind"],
-  tag: string | null,
+  tag: ElementRecord["tag"],
 ): Pick<ElementRecord, "kind" | "tag"> {
   return { kind, tag };
 }
@@ -18,7 +19,7 @@ function record(
   id: string,
   parentId: string | null,
   kind: ElementRecord["kind"],
-  tag: string | null,
+  tag: ElementRecord["tag"],
 ): ElementRecord {
   return {
     id,
@@ -31,6 +32,7 @@ function record(
     name: tag ?? kind,
     text: null,
     attributes: {},
+    properties: {},
     style: {},
     styleClass: [],
     bindings: null,
@@ -38,6 +40,43 @@ function record(
     updatedAt: 0,
   };
 }
+
+describe("HTML child elements", () => {
+  it("allows regular HTML elements to contain children", () => {
+    expect(isHtmlContainer(shape("html", "span"))).toBe(true);
+    expect(isContainerElement(shape("html", "section"))).toBe(true);
+    expect(isContainerElement(shape("html", "p"))).toBe(true);
+    expect(isContainerElement(shape("html", "button"))).toBe(true);
+    expect(isContainerElement(shape("html", "table"))).toBe(true);
+  });
+
+  it("rejects void and text-only HTML parents", () => {
+    for (const tag of ["br", "hr", "img", "input", "textarea", "option"] as const) {
+      expect(isContainerElement(shape("html", tag))).toBe(false);
+      expect(elementParentError(shape("html", "span"), shape("html", tag))).toContain(
+        "cannot contain",
+      );
+    }
+  });
+
+  it("allows children inside regular HTML parents", () => {
+    expect(elementParentError(shape("html", "span"), shape("html", "section"))).toBeNull();
+    expect(elementParentError(shape("html", "p"), shape("html", "div"))).toBeNull();
+  });
+
+  it("skips non-container tags when choosing an insertion target", () => {
+    const elements = {
+      section: record("section", null, "html", "section"),
+      span: record("span", "section", "html", "span"),
+      input: record("input", "span", "html", "input"),
+      textarea: record("textarea", "section", "html", "textarea"),
+    };
+
+    expect(findContainerInsertionTarget(elements, "input")).toBe("span");
+    expect(findContainerInsertionTarget(elements, "textarea")).toBe("section");
+    expect(findContainerInsertionTarget(elements, "span")).toBe("span");
+  });
+});
 
 describe("SVG group containers", () => {
   it("treats g as an SVG and element container", () => {

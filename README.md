@@ -40,9 +40,13 @@ them from their original (non-relative) module specifier.
 > to a `$lib` module so they are reachable via a path alias. In this project
 > they live in `src/lib/server/tag/tagValueState.ts`.
 >
-> The patch sits in `node_modules` and is lost on `npm install`. Re-apply it by
-> running the following against `node_modules/svelte-realtime/vite.js`
-> (svelte-realtime 0.5.10).
+> The fix is tracked in `patches/svelte-realtime+0.5.12.patch` and is reapplied
+> automatically by the existing `postinstall` script (`patch-package`). To
+> regenerate it after editing `node_modules/svelte-realtime/vite.js`, run
+> `npx patch-package svelte-realtime`. The patch targets
+> `svelte-realtime` 0.5.12 and must be regenerated after a version upgrade.
+>
+> The code below documents what the patch changes.
 
 ### 1. Insert one line in `_generateTypeDeclarations`
 

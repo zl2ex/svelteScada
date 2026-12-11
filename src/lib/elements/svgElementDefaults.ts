@@ -98,7 +98,7 @@ export const svgElementDefaults = {
       ...defaultPosition,
       "text-anchor": "center",
     },
-    style: { ...textStyle },
+    style: { ...textStyle, "font-size": "1rem" },
   },
   tspan: {
     attributes: {

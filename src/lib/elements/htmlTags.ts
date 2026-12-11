@@ -51,6 +51,7 @@ export const htmlTags = [
 
 export type HtmlTag = (typeof htmlTags)[number];
 
+/** HTML elements that cannot contain child elements because they are void. */
 export const voidHtmlTags = new Set<string>([
   "area",
   "base",
@@ -66,4 +67,13 @@ export const voidHtmlTags = new Set<string>([
   "source",
   "track",
   "wbr",
+]);
+
+/** Non-void HTML elements whose content model is text only. */
+export const textOnlyHtmlTags = new Set<string>(["textarea", "option"]);
+
+/** HTML elements that cannot contain element children. */
+export const htmlTagsWithoutChildren = new Set<string>([
+  ...voidHtmlTags,
+  ...textOnlyHtmlTags,
 ]);

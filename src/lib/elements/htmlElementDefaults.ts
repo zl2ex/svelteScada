@@ -34,11 +34,13 @@ export const htmlElementDefaults = {
   label: {},
   button: {
     attributes: { type: "button" },
+    styleClass: ["btn"],
   },
   input: {
     attributes: { type: "text" },
+    styleClass: ["input"],
   },
-  select: {},
+  select: { styleClass: ["select"] },
   option: {},
   textarea: {
     attributes: { rows: 3 },

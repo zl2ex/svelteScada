@@ -12,6 +12,6 @@ export default defineConfig({
   },
   // Ignore the specific folder and all its contents
   server: {
-    watch: { ignored: ["**/your-folder-name/**"] },
+    watch: { ignored: ["**/lib/server/**"] },
   },
 });

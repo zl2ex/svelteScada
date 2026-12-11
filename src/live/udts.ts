@@ -101,7 +101,7 @@ export const applyUdtPatches = live(
       if (result.isErr()) return wireErr(result.error);
     }
 
-    ctx.publish("udt-patches", "created", { patches: [patch] });
+    ctx.publish("udt-patches", "set", { patches: [patch] });
     return wireOk({ ok: true });
   },
 );

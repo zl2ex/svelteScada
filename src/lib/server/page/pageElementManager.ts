@@ -3,7 +3,7 @@ import { err, ok } from "neverthrow";
 import { db } from "$lib/server/sqlite/db";
 import { logger } from "$lib/server/pino/logger";
 import { elements, pages, user_components, type ElementSelect } from "$lib/sqlite/tables";
-import type { ElementOwner, ElementRecord } from "$lib/elements/elementTypes";
+import type { ElementOwner, ElementRecord, WorkspaceElement } from "$lib/elements/elementTypes";
 import { elementParentError } from "$lib/elements/elementTypes";
 import {
   elementClosureTable,
@@ -22,13 +22,11 @@ import { errorToString, type NeverThrowError } from "$lib/util/neverThrow";
 /**
  * Strips owner and path metadata from a raw element row.
  *
- * @param row - element row that may include pageId, userComponentId or path
- * @returns the element fields only, without ownership or path metadata
+ * @param row - element row that may include owner metadata
+ * @returns the element fields only, without ownership metadata
  */
-function toElementRecord(
-  row: ElementSelect & { parentId: string | null; path?: string },
-): ElementRecord {
-  const { pageId: _pageId, userComponentId: _userComponentId, path: _path, ...record } = row;
+function toElementRecord(row: ElementSelect & { parentId: string | null }): ElementRecord {
+  const { pageId: _pageId, userComponentId: _userComponentId, ...record } = row;
   return record;
 }
 
@@ -105,6 +103,28 @@ export class ElementManager {
     const map: Record<string, ElementRecord> = {};
     for (const row of result.value) map[row.id] = toElementRecord(row);
     return ok(map);
+  }
+
+  /**
+   * Lists every element with its owning page or user component.
+   *
+   * @returns ok with all workspace elements, or err on database failure
+   */
+  listAll() {
+    const result = elementClosureTable.getAll();
+    if (result.isErr()) return err(result.error);
+
+    const elements: WorkspaceElement[] = [];
+    for (const row of result.value) {
+      const owner: ElementOwner | null = row.pageId
+        ? { type: "page", pageId: row.pageId }
+        : row.userComponentId
+          ? { type: "userComponent", userComponentId: row.userComponentId }
+          : null;
+      if (!owner) continue;
+      elements.push({ ...toElementRecord(row), owner });
+    }
+    return ok(elements);
   }
 
   /**

@@ -3,14 +3,17 @@
  *
  * @param items - candidate items
  * @param query - text to match against each item
- * @param [limit] - maximum number of results (defaults to 12)
- * @returns the matching items, capped at `limit`
+ * @param [limit] - optionally return maximum number of results
+ * @returns the matching items, capped at `limit` if provided
  */
-export function filterAutocompleteItems(items: string[], query: string, limit = 12) {
+export function filterAutocompleteItems(items: string[], query: string, limit?: number) {
   const normalized = query.trim().toLowerCase();
-  return items
+  const filtered = items
     .filter((item) => item.toLowerCase().includes(normalized))
-    .slice(0, Math.max(0, limit));
+    .sort((a, b) => a.length - b.length);
+
+  if (limit) return filtered.slice(0, Math.max(0, limit));
+  return filtered;
 }
 
 /**

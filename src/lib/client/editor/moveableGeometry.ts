@@ -571,22 +571,25 @@ export function readUnits(element: ElementRecord): MoveableUnits {
   if (element.kind === "svg") {
     const tag = (element.tag ?? "").toLowerCase();
     const center = usesCenterTag(tag);
-    const position = usesPositionAttributesTag(tag) || (tag === "svg" && isNestedSvg(element));
-    if (center || position) {
+    if (center) {
+      const radius = tag === "circle" ? "r" : "rx";
+      const radiusY = tag === "circle" ? "r" : "ry";
       return {
-        x: unitOf(attributeValue(element, center ? "cx" : "x"), ""),
-        y: unitOf(attributeValue(element, center ? "cy" : "y"), ""),
-        w: unitOf(styleValue(element, "width"), "px"),
-        h: unitOf(styleValue(element, "height"), "px"),
+        x: unitOf(attributeValue(element, "cx"), ""),
+        y: unitOf(attributeValue(element, "cy"), ""),
+        w: unitOf(attributeValue(element, radius), ""),
+        h: unitOf(attributeValue(element, radiusY), ""),
         ox,
         oy,
       };
     }
+
+    const position = usesPositionAttributesTag(tag) || (tag === "svg" && isNestedSvg(element));
     return {
-      x: "px",
-      y: "px",
-      w: unitOf(styleValue(element, "width"), "px"),
-      h: unitOf(styleValue(element, "height"), "px"),
+      x: position ? unitOf(attributeValue(element, "x"), "") : "px",
+      y: position ? unitOf(attributeValue(element, "y"), "") : "px",
+      w: unitOf(styleValue(element, "width") ?? attributeValue(element, "width"), "px"),
+      h: unitOf(styleValue(element, "height") ?? attributeValue(element, "height"), "px"),
       ox,
       oy,
     };
@@ -669,9 +672,24 @@ function boxWrites(
       if (dw) attributes.rx = fmt(target.w / 2, "w", units, el);
       if (dh) attributes.ry = fmt(target.h / 2, "h", units, el);
     }
+  } else if (element.kind === "svg") {
+    if (dw) {
+      attributes.width = fmt(target.w, "w", units, el);
+      if (styleValue(element, "width") !== null) style.width = "";
+    }
+    if (dh) {
+      attributes.height = fmt(target.h, "h", units, el);
+      if (styleValue(element, "height") !== null) style.height = "";
+    }
   } else {
-    if (dw) attributes.width = fmt(target.w, "w", units, el);
-    if (dh) attributes.height = fmt(target.h, "h", units, el);
+    if (dw) {
+      style.width = fmt(target.w, "w", units, el);
+      if (attributeValue(element, "width") !== null) attributes.width = "";
+    }
+    if (dh) {
+      style.height = fmt(target.h, "h", units, el);
+      if (attributeValue(element, "height") !== null) attributes.height = "";
+    }
   }
 
   if (dorigin) {
@@ -749,8 +767,11 @@ function boxWrites(
       style.translate = `${fmt(target.x, "x", units, el)} ${fmt(target.y, "y", units, el)}`;
     }
   } else {
-    if (dx) style.left = fmt(target.x, "x", units, el);
-    if (dy) style.top = fmt(target.y, "y", units, el);
+    const position = styleValue(element, "position")?.trim().toLowerCase();
+    if (position === "absolute" || position === "fixed") {
+      if (dx) style.left = fmt(target.x, "x", units, el);
+      if (dy) style.top = fmt(target.y, "y", units, el);
+    }
   }
 
   return {

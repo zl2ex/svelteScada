@@ -3,7 +3,7 @@ import { logger } from "$lib/server/pino/logger";
 import type { PatchOp, PatchPayload } from "$lib/client/live/patchCollection.svelte";
 import { pageManager } from "$lib/server/page/pageManager";
 import { pageElementManager } from "$lib/server/page/pageElementManager";
-import type { ElementRecord } from "$lib/elements/elementTypes";
+import type { ElementOwner, ElementRecord, WorkspaceElement } from "$lib/elements/elementTypes";
 import type { PageRecord } from "$lib/elements/pageTypes";
 import { wireErr, wireOk, type NeverThrowError, type WireResult } from "$lib/util/neverThrow";
 import { assertLiveCan } from "$lib/server/auth/authorize";
@@ -87,17 +87,16 @@ export const applyPagePatches = live(
       const result = pageManager.delete(id);
       if (result.isErr()) return wireErr(result.error);
       if (elements.isOk() && Object.keys(elements.value).length > 0) {
-        ctx.publish(`page-elements:${id}`, "created", {
-          patches: Object.keys(elements.value).map((elementId) => ({
-            op: "remove" as const,
-            path: [elementId],
-            value: null,
-          })),
-        });
+        const patches = Object.keys(elements.value).map((elementId) => ({
+          op: "remove" as const,
+          path: [elementId],
+          value: null,
+        }));
+        ctx.publish("elements", "set", { patches });
       }
     }
 
-    ctx.publish("page-patches", "created", { patches: [published] });
+    ctx.publish("page-patches", "set", { patches: [published] });
     return wireOk({ ok: true });
   },
 );
@@ -106,52 +105,59 @@ export const applyPagePatches = live(
 // whitespace before it - svelte-realtime codegen parses the stream value
 // type textually from its return annotation.
 /**
- * Live stream of element patch batches for a single page.
+ * Live stream of every workspace element, keyed by element id.
+ *
+ * The loader returns a reset snapshot with owner metadata so clients can
+ * rebuild their complete workspace element collection.
  *
  * @param ctx - The live request context.
- * @param pageId - The page whose elements are streamed.
- * @returns an empty initial patch payload.
+ * @returns a reset snapshot of every workspace element.
  */
-export const pageElementPatches = live.stream(
-  (ctx, pageId: string) => `page-elements:${pageId}`,
-  async (ctx, pageId: string): Promise<PatchPayload> => {
+export const elements = live.stream(
+  "elements",
+  async (ctx): Promise<PatchPayload> => {
     assertLiveCan(ctx.user, "read", "Element");
-    return { patches: [] };
+    const result = pageElementManager.listAll();
+    if (result.isErr()) {
+      throw new LiveError("SERVER_ERROR", result.error.cause);
+    }
+
+    return {
+      reset: true,
+      patches: result.value.map((value) => ({
+        op: "add",
+        path: [value.id],
+        value,
+      })),
+    };
   },
-  { merge: "set", replay: true },
+  { merge: "set" },
 );
 
 /**
- * Applies a single page element patch scoped to a page.
+ * Applies one element patch for an explicit page or user-component owner.
  *
  * @param ctx - The live request context.
- * @param input - The owning page id and the patch to apply.
- * @returns Ok with `{ ok: true }` on success, or Err from the element manager.
+ * @param input - The owning page/component and element patch.
+ * @returns Ok with `{ ok: true }`, or Err from the element manager.
  * @throws {LiveError} when the patch does not target a whole element object.
  */
-export const applyPageElementPatches = live(
+export const applyElementPatch = live(
   async (
     ctx,
-    input: { pageId: string; patch: PatchOp },
+    input: { owner: ElementOwner; patch: PatchOp },
   ): Promise<WireResult<{ ok: true }, NeverThrowError>> => {
-    const { pageId, patch } = input;
-    logger.trace(patch, `page-elements:${pageId}`);
+    const { owner, patch } = input;
+    logger.trace(patch, "elements");
 
     if (patch.path.length !== 1) {
-      throw new LiveError(
-        "INVALID_PATCH",
-        "applyPageElementPatches() must update entire element objects",
-      );
+      throw new LiveError("INVALID_PATCH", "applyElementPatch() must update entire elements");
     }
-
-    const page = pageManager.get(pageId);
-    if (page.isErr()) return wireErr(page.error);
 
     const action = patch.op === "add" ? "create" : patch.op === "remove" ? "delete" : "update";
     assertLiveCan(ctx.user, action, "Element");
 
     const id = patch.path[0].toString();
-    const owner = { type: "page", pageId } as const;
     let published: PatchOp[] = [patch];
 
     if (patch.op === "add") {
@@ -162,7 +168,7 @@ export const applyPageElementPatches = live(
         {
           op: "add",
           path: [id],
-          value: result.value,
+          value: { ...result.value, owner } satisfies WorkspaceElement,
         },
       ];
     } else if (patch.op === "replace") {
@@ -173,7 +179,7 @@ export const applyPageElementPatches = live(
         {
           op: "replace",
           path: [id],
-          value: result.value,
+          value: { ...result.value, owner } satisfies WorkspaceElement,
         },
       ];
     } else if (patch.op === "remove") {
@@ -186,7 +192,7 @@ export const applyPageElementPatches = live(
       }));
     }
 
-    ctx.publish(`page-elements:${pageId}`, "created", { patches: published });
+    ctx.publish("elements", "set", { patches: published });
     return wireOk({ ok: true });
   },
 );

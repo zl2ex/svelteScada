@@ -186,6 +186,38 @@ describe("moveableGeometry changes", () => {
     });
   });
 
+  it("only resizes non-positioned html elements", () => {
+    const html = record({
+      style: { left: "100px", top: "100px", width: "100px", height: "50px" },
+    });
+    const start = readBox(html, element);
+    const west = applyResize(start, start, [-10, 0], [-10, 0], element);
+
+    expect(captureBoxChanges(html, start, west, readUnits(html), element)).toEqual({
+      style: { width: "110px" },
+    });
+  });
+
+  it("clears legacy html width and height attributes on resize", () => {
+    const html = record({
+      attributes: { width: "100", height: "50" },
+      style: {
+        position: "absolute",
+        left: "10px",
+        top: "20px",
+        width: "100px",
+        height: "50px",
+      },
+    });
+    const start = readBox(html, element);
+    const resized = applyResize(start, start, [10, 10], [0, 0], element);
+
+    expect(captureBoxChanges(html, start, resized, readUnits(html), element)).toEqual({
+      style: { width: "110px", height: "60px" },
+      attributes: { width: "", height: "" },
+    });
+  });
+
   it("captures SVG attribute position changes", () => {
     const rect = record({
       kind: "svg",
@@ -199,6 +231,38 @@ describe("moveableGeometry changes", () => {
     expect(captureBoxChanges(rect, start, current, readUnits(rect), element)).toEqual({
       attributes: { x: "15", y: "27" },
     });
+  });
+
+  it("migrates legacy svg style sizes to attributes on resize", () => {
+    const rect = record({
+      kind: "svg",
+      tag: "rect",
+      attributes: { x: "10", y: "20" },
+      style: { width: "100px", height: "50px" },
+    });
+    const start = readBox(rect, element);
+    const resized = applyResize(start, start, [10, 10], [0, 0], element);
+
+    expect(captureBoxChanges(rect, start, resized, readUnits(rect), element)).toEqual({
+      attributes: { width: "110px", height: "60px" },
+      style: { width: "", height: "" },
+    });
+  });
+
+  it("uses svg width, height, and radius attribute units", () => {
+    const rect = record({
+      kind: "svg",
+      tag: "rect",
+      attributes: { width: "50%", height: "40%" },
+    });
+    const circle = record({
+      kind: "svg",
+      tag: "circle",
+      attributes: { cx: "10", cy: "20", r: "5%" },
+    });
+
+    expect(readUnits(rect)).toMatchObject({ w: "%", h: "%" });
+    expect(readUnits(circle)).toMatchObject({ w: "%", h: "%" });
   });
 
   it("captures rotation changes", () => {

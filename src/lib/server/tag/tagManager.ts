@@ -11,7 +11,6 @@ import { attempt } from "$lib/util/attempt";
 import { newId } from "$lib/util/newId";
 import { errorToString, neverThrowErrorToString, type NeverThrowError } from "$lib/util/neverThrow";
 import { publishTagValue } from "../../../live/tags";
-import { tagFoldersClosureTable } from "../sqlite/util/tagClosureTable";
 import { udtManager } from "../../../hooks.server";
 import { normalizeTagOptions } from "./legacyNormalization";
 
@@ -44,39 +43,6 @@ export class TagManager {
    */
   #optionsOf(tag: Result<Tag, FailedTag>): TagOptionsInput {
     return tag.isOk() ? tag.value.options : tag.error.options;
-  }
-
-  /**
-   * Computes a tag's runtime path from its folder or parent tag.
-   *
-   * @param tagOptions - Options of the tag to path.
-   * @returns The computed path string.
-   */
-  #buildPath(tagOptions: TagOptionsInput) {
-    if (tagOptions.parentTagId) {
-      const parent = this.#tags.get(tagOptions.parentTagId);
-      const parentPath = parent ? this.#pathOf(parent) : undefined;
-      return `${parentPath ?? ""}.${tagOptions.name}`;
-    }
-
-    const folderId = tagOptions.folderId;
-    if (!folderId) return "/" + tagOptions.name;
-
-    const folder = tagFoldersClosureTable.get(folderId);
-    if (folder.isErr()) return "/" + tagOptions.name;
-
-    return folder.value.path + "/" + tagOptions.name;
-  }
-
-  /**
-   * Returns a tag's current path, falling back to computing it from its options.
-   *
-   * @param tag - Tag result to read a path from.
-   * @returns The path, or undefined when it cannot be determined.
-   */
-  #pathOf(tag: Result<Tag, FailedTag>): string | undefined {
-    if (tag.isOk()) return tag.value.path;
-    return tag.error.options ? this.#buildPath(tag.error.options) : undefined;
   }
 
   /**
@@ -124,23 +90,6 @@ export class TagManager {
   }
 
   /**
-   * Finds a loaded tag by its runtime path.
-   *
-   * @param path - Runtime path to look up.
-   * @returns Ok with the tag result, or Err when no tag has that path.
-   */
-  getTagByPath(path: string) {
-    const tag = this.#tags.values().find((item) => this.#pathOf(item) === path);
-    if (!tag) {
-      return err({
-        reason: "TAG_NOT_FOUND",
-        cause: `no tag at path ${path}`,
-      } as const satisfies NeverThrowError);
-    }
-    return ok(tag);
-  }
-
-  /**
    * Finds a loaded tag result by id.
    *
    * @param id - Tag id to look up.
@@ -152,24 +101,6 @@ export class TagManager {
       return err({
         reason: "TAG_NOT_FOUND",
         cause: `no tag at id ${id}`,
-      } as const satisfies NeverThrowError);
-    }
-    return ok(tag);
-  }
-
-  /**
-   * Finds a loaded tag result by id first, then by runtime path.
-   *
-   * @param lookup - Id or runtime path to look up.
-   * @returns Ok with the tag result, or Err when neither matches.
-   */
-  getTagByIdOrPath(lookup: string) {
-    const tag =
-      this.#tags.get(lookup) ?? this.#tags.values().find((item) => this.#pathOf(item) === lookup);
-    if (!tag) {
-      return err({
-        reason: "TAG_NOT_FOUND",
-        cause: `no tag at path or id ${lookup}`,
       } as const satisfies NeverThrowError);
     }
     return ok(tag);
@@ -191,20 +122,6 @@ export class TagManager {
    */
   getAllTagInstances() {
     return this.getAllTags().flatMap((tag) => (tag.isOk() ? [tag.value] : []));
-  }
-
-  /**
-   * Returns the current runtime path of every loaded tag keyed by tag id.
-   *
-   * @returns Map of tag id to runtime path.
-   */
-  getAllTagPaths() {
-    const paths = new Map<string, string>();
-    for (const [id, tag] of this.#tags) {
-      const path = this.#pathOf(tag);
-      if (path) paths.set(id, path);
-    }
-    return paths;
   }
 
   /**
@@ -242,37 +159,6 @@ export class TagManager {
    */
   getSubtreeOptions(id: string) {
     return [...this.#collectSubtreeOptions(id).values()];
-  }
-
-  /**
-   * Resolves a tag id to its current runtime path.
-   *
-   * @param findId - Tag id to resolve.
-   * @returns The path, or undefined when the tag is not loaded.
-   */
-  idToPath(findId: string) {
-    const tag = this.#tags.get(findId);
-    return tag ? this.#pathOf(tag) : undefined;
-  }
-
-  /**
-   * Recomputes runtime paths for all root tags and their descendants.
-   */
-  rebuildPaths() {
-    /**
-     * Recomputes paths recursively for a tag and its children.
-     *
-     * @param tag - Tag result to visit.
-     */
-    const visit = (tag: Result<Tag, FailedTag>) => {
-      if (tag.isErr()) return;
-      tag.value.path = this.#buildPath(tag.value.options);
-      for (const child of this.#childrenOf(tag.value.id)) visit(child.tag);
-    };
-
-    for (const tag of this.#tags.values()) {
-      if (!this.#optionsOf(tag).parentTagId) visit(tag);
-    }
   }
 
   /**
@@ -397,7 +283,6 @@ export class TagManager {
       if (parent?.isOk()) parent.value.recomputeFromChildren();
     }
 
-    this.rebuildPaths();
     for (const tag of created.values()) this.#trackValue(tag);
     return created;
   }
@@ -552,7 +437,6 @@ export class TagManager {
       }
     }
 
-    this.rebuildPaths();
 
     if (rebuilt.isErr()) return err(rebuilt.error);
     return ok(rebuilt);
@@ -730,7 +614,6 @@ export class TagManager {
         tag.value.recomputeFromChildren();
     }
 
-    this.rebuildPaths();
     logger.info(`[TagManager] loaded ${tagOptions.data.length} tags from database`);
     return ok(true);
   }

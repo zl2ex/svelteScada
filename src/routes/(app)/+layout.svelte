@@ -9,6 +9,7 @@
   import { connectionHeartbeat } from "$live/connection";
   import { createTagValueMap } from "$lib/client/live/tagMap.svelte";
   import { setTagValueMapContext } from "$lib/client/live/tagMapContext";
+  import { TagPathMap } from "$lib/client/live/tagPathMap.svelte";
   import { LoaderIcon, NetworkIcon } from "@lucide/svelte";
   import { defineAbilityFor } from "$lib/permissions/ability";
   import { setAbilityContext } from "$lib/client/permissions/abilityContext";
@@ -66,7 +67,9 @@
     }
   });
 
-  const tagValueMap = createTagValueMap(data);
+  const tagPathMap = new TagPathMap(data.tags, data.tagFolders);
+
+  const tagValueMap = createTagValueMap({ tags: data.tags, tagPaths: tagPathMap });
   setTagValueMapContext(tagValueMap);
 
   onMount(() => {
@@ -90,6 +93,7 @@
     return () => {
       if (heartbeatWatchdog) clearTimeout(heartbeatWatchdog);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
+      tagPathMap.dispose();
       tagValueMap.dispose();
     };
   });

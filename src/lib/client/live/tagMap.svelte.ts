@@ -1,6 +1,6 @@
 import { browser } from "$app/environment";
 import { getTagValue, tagPatches, writeTagValue } from "$live/tags";
-import { SvelteMap, SvelteSet } from "svelte/reactivity";
+import { SvelteMap } from "svelte/reactivity";
 import { RpcError, type StreamStore } from "svelte-realtime/client";
 import {
   type ConnectionStatus,
@@ -8,6 +8,7 @@ import {
   type UseStreamResult,
 } from "$lib/client/live/streamResult.svelte";
 import type { ClientTagValue, TagValue } from "$lib/server/tag/tag";
+import type { TagPathMap } from "$lib/client/live/tagPathMap.svelte";
 import { attempt } from "$lib/util/attempt";
 import {
   errorToString,
@@ -24,6 +25,8 @@ type TagEntryValue = Payload<TagStreamPayload>;
 
 export type TagMapEntry = UseStreamResult<TagStreamPayload>;
 export type TagMapStatus = TagMapEntry["status"] | "missing";
+
+export type ClientTagValueWithPath = ClientTagValue & { path: string };
 
 /**
  * Returns whether a value is an `{ error: RpcError }` payload.
@@ -52,12 +55,12 @@ function loadingEntry(): TagMapEntry {
 /**
  * Creates a tag value map for the given tags.
  *
- * @param options - tag records and optional id-to-path overrides
+ * @param options - tag records and the tag path collection
  * @returns a new tag value map
  */
 export function createTagValueMap(options: {
   tags: Record<string, unknown>;
-  tagPaths?: Record<string, string>;
+  tagPaths: TagPathMap;
 }) {
   return new TagValueMap({
     tagIds: Object.keys(options.tags),
@@ -67,10 +70,8 @@ export function createTagValueMap(options: {
 
 export class TagValueMap {
   readonly entries = new SvelteMap<string, TagMapEntry>();
-  readonly tagPaths = new SvelteSet<string>();
 
-  #lookupToId = new Map<string, string>();
-  #pathById = new Map<string, string>();
+  #tagPathMap: TagPathMap;
   #subscriptions = new Map<string, () => void>();
   #childIds = new Map<string, Set<string>>();
   #parentId = new Map<string, string>();
@@ -78,17 +79,31 @@ export class TagValueMap {
   #disposed = false;
 
   /**
+   * Returns every known tag path.
+   *
+   * @returns the current tag paths
+   */
+  get tagPaths(): ReadonlySet<string> {
+    return this.#tagPathMap.paths;
+  }
+
+  /**
+   * Returns the client tag path map.
+   *
+   * @returns the tag path map
+   */
+  get pathMap() {
+    return this.#tagPathMap;
+  }
+
+  /**
    * Creates a tag value map, subscribing to patches and initial tag streams.
    *
-   * @param options - tag ids and optional id-to-path overrides
+   * @param options - tag ids and the tag path collection
    */
-  constructor(options: { tagIds: string[]; tagPaths?: Record<string, string> }) {
-    const tagIds = new Set([...options.tagIds, ...Object.keys(options.tagPaths ?? {})]);
-    for (const id of tagIds) {
-      this.#lookupToId.set(id, id);
-      const path = options.tagPaths?.[id];
-      if (path) this.#setPath(id, path);
-    }
+  constructor(options: { tagIds: string[]; tagPaths: TagPathMap }) {
+    this.#tagPathMap = options.tagPaths;
+    const tagIds = new Set(options.tagIds);
 
     if (!browser) return;
 
@@ -98,7 +113,13 @@ export class TagValueMap {
         if (!Array.isArray(op.path) || op.path.length !== 1) continue;
         const id = String(op.path[0]);
         if (op.op === "add") this.#subscribe(id);
-        if (op.op === "replace" && !this.#subscriptions.has(id)) this.#subscribe(id);
+        if (op.op === "replace") {
+          if (this.#subscriptions.has(id)) {
+            this.#unsubscribeSelf(id);
+            console.debug(op.value);
+          }
+          this.#subscribe(id);
+        }
         if (op.op === "remove") this.#unsubscribeTree(id);
       }
     });
@@ -113,8 +134,17 @@ export class TagValueMap {
    * @returns the matching entry, or undefined when unknown
    */
   get(lookup: string): TagMapEntry | undefined {
-    const id = this.#lookupToId.get(lookup) ?? lookup;
-    return this.entries.get(id);
+    const id = this.entries.has(lookup) ? lookup : this.#tagPathMap.idForPath(lookup);
+    if (!id) return undefined;
+    const entry = this.entries.get(id);
+    if (!entry || !entry.value?.isOk) return entry;
+
+    const path = this.#tagPathMap.pathForId(id);
+    if (!path) return entry;
+    return {
+      ...entry,
+      value: { ...entry.value, value: { ...entry.value.value, path } as ClientTagValue },
+    };
   }
 
   /**
@@ -144,11 +174,14 @@ export class TagValueMap {
    * @param lookup - tag id or path
    * @returns the tag value, or undefined when missing or not loaded
    */
-  tagValue(lookup: string): ClientTagValue | undefined {
+  tagValue(lookup: string): ClientTagValueWithPath | undefined {
     const entry = this.get(lookup);
     if (!entry) return undefined;
     if (entry.status !== "connected" && entry.status !== "reconnecting") return undefined;
-    return entry.value.isOk ? entry.value.value : undefined;
+    if (!entry.value.isOk) return undefined;
+    const id = entry.value.value.id;
+    const path = this.#tagPathMap.pathForId(id) ?? "";
+    return { ...entry.value.value, path };
   }
 
   /**
@@ -162,8 +195,14 @@ export class TagValueMap {
     lookup: string,
     value: TagValue,
   ): Promise<WireResult<{ success: true }, NeverThrowError>> {
-    const id = this.#lookupToId.get(lookup);
-    const written = await attempt(() => writeTagValue({ lookup, value }));
+    const id = this.entries.has(lookup) ? lookup : this.#tagPathMap.idForPath(lookup);
+    if (!id) {
+      return wireErr({
+        reason: "TAG_NOT_FOUND",
+        cause: `no tag for lookup ${lookup}`,
+      } as const satisfies NeverThrowError);
+    }
+    const written = await attempt(() => writeTagValue({ id, value }));
     if (written.isErr) {
       toast({
         kind: "error",
@@ -199,9 +238,6 @@ export class TagValueMap {
     for (const unsubscribe of this.#subscriptions.values()) unsubscribe();
     this.#subscriptions.clear();
     this.entries.clear();
-    this.tagPaths.clear();
-    this.#lookupToId.clear();
-    this.#pathById.clear();
     this.#childIds.clear();
     this.#parentId.clear();
   }
@@ -215,7 +251,6 @@ export class TagValueMap {
     if (this.#disposed || this.#subscriptions.has(id)) return;
 
     this.entries.set(id, loadingEntry());
-    this.#lookupToId.set(id, id);
 
     const stream = getTagValue(id);
     let value: TagEntryValue | null = null;
@@ -238,7 +273,6 @@ export class TagValueMap {
       }
 
       if ((entry.status === "connected" || entry.status === "reconnecting") && entry.value.isOk) {
-        this.#setPath(id, entry.value.value.path);
         this.#syncChildren(id, entry.value.value.children ?? []);
       }
       this.entries.set(id, entry);
@@ -288,7 +322,6 @@ export class TagValueMap {
 
     for (const child of children) {
       this.#parentId.set(child.id, parentId);
-      this.#setPath(child.id, child.path);
       if (!this.#subscriptions.has(child.id)) this.#subscribe(child.id);
       this.#syncChildren(child.id, child.children ?? []);
     }
@@ -304,13 +337,15 @@ export class TagValueMap {
     if (seen.has(id)) return;
     seen.add(id);
 
-    const path = this.#pathById.get(id);
+    const path = this.#tagPathMap.pathForId(id);
     const childIds = new Set(this.#childIds.get(id) ?? []);
 
     // The parent value may not have loaded yet, so also catch descendants by path.
     if (path) {
-      for (const [otherId, otherPath] of this.#pathById) {
-        if (otherPath.startsWith(`${path}.`)) childIds.add(otherId);
+      for (const childPath of this.#tagPathMap.paths) {
+        if (!childPath.startsWith(`${path}.`)) continue;
+        const childId = this.#tagPathMap.idForPath(childPath);
+        if (childId) childIds.add(childId);
       }
     }
 
@@ -335,32 +370,5 @@ export class TagValueMap {
     if (parentId) this.#childIds.get(parentId)?.delete(id);
     this.#parentId.delete(id);
     this.#childIds.delete(id);
-
-    const path = this.#pathById.get(id);
-    if (path) {
-      this.#lookupToId.delete(path);
-      this.tagPaths.delete(path);
-    }
-    this.#pathById.delete(id);
-    this.#lookupToId.delete(id);
-  }
-
-  /**
-   * Records a tag's path and rebuilds the id/path lookup maps.
-   *
-   * @param id - tag id
-   * @param path - tag path
-   */
-  #setPath(id: string, path: string) {
-    if (!path) return;
-    const previous = this.#pathById.get(id);
-    if (previous && previous !== path) {
-      this.#lookupToId.delete(previous);
-      this.tagPaths.delete(previous);
-    }
-    this.#pathById.set(id, path);
-    this.tagPaths.add(path);
-    this.#lookupToId.set(path, id);
-    this.#lookupToId.set(id, id);
   }
 }

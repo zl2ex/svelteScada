@@ -176,6 +176,7 @@ export function styleRowFor(
     result: result.result,
     error: result.error,
     placeholder: common.mixed || binding.mixed ? "<multiple_values>" : undefined,
+    required: false,
   };
 }
 

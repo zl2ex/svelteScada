@@ -1,0 +1,58 @@
+diff --git a/node_modules/svelte-realtime/vite.js b/node_modules/svelte-realtime/vite.js
+index 1991480..39c8b3b 100644
+--- a/node_modules/svelte-realtime/vite.js
++++ b/node_modules/svelte-realtime/vite.js
+@@ -2488,6 +2488,7 @@ function _generateTypeDeclarations(liveDir, dir) {
+ 				declarations.push(`  import type { ${clientImports.join(', ')} } from 'svelte-realtime/client';`);
+ 			}
+ 			declarations.push(`  import type { Readable } from 'svelte/store';`);
++			declarations.push(..._buildTypeImportLines(exports.join('\n'), _collectImportMap(source), rel));
+ 			if (needsStreamStore || needsRpcError || needsUploadHandle) {
+ 				declarations.push('');
+ 			}
+@@ -2501,6 +2502,45 @@ function _generateTypeDeclarations(liveDir, dir) {
+ 	return declarations.join('\n');
+ }
+ 
++function _collectImportMap(source) {
++	const map = {};
++	const re = /\bimport\s+(?:type\s+)?\{([^}]*)\}\s+from\s+['"]([^'"]+)['"]/g;
++	let m;
++	while ((m = re.exec(source)) !== null) {
++		const spec = m[2];
++		for (const raw of m[1].split(',')) {
++			const part = raw.trim().replace(/^type\s+/, '');
++			if (!part) continue;
++			const name = part.split(/\s+as\s+/).pop().trim();
++			if (name) map[name] = spec;
++		}
++	}
++	return map;
++}
++
++function _collectIdentifiers(text) {
++	const ids = new Set();
++	const re = /[A-Za-z_$][\w$]*/g;
++	let m;
++	while ((m = re.exec(text)) !== null) ids.add(m[0]);
++	return ids;
++}
++
++function _buildTypeImportLines(exportsText, importMap, rel) {
++	const bySpec = new Map();
++	for (const name of _collectIdentifiers(exportsText)) {
++		if (importMap[name]) {
++			if (!bySpec.has(importMap[name])) bySpec.set(importMap[name], new Set());
++			bySpec.get(importMap[name]).add(name);
++		}
++	}
++	const lines = [];
++	for (const [spec, names] of bySpec) {
++		lines.push(`  import type { ${[...names].sort().join(', ')} } from '${spec}';`);
++	}
++	return lines;
++}
++
+ /**
+  * Extract thrown LiveError codes from source for typed error unions.
+  * Scans for `throw new LiveError('CODE', ...)` patterns.

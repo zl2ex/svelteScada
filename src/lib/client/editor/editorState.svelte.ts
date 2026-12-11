@@ -3,8 +3,6 @@ import { err, ok } from "neverthrow";
 import { tick } from "svelte";
 import { PatchCollection } from "$lib/client/live/patchCollection.svelte";
 import { undoManager } from "$lib/client/history/undoManager";
-import { getProjectElements } from "$lib/remote/editor.remote";
-import { applyPageElementPatches, pageElementPatches } from "$live/pages";
 import type { ProjectSelect, UserComponentSelect, UserThemeSelect } from "$lib/sqlite/tables";
 import type {
   ElementRecord,
@@ -12,6 +10,7 @@ import type {
   ElementAttributes,
   ElementProperties,
   ElementStyle,
+  WorkspaceElement,
 } from "$lib/elements/elementTypes";
 import {
   elementParentError,
@@ -24,16 +23,10 @@ import { attempt } from "$lib/util/attempt";
 import { errorToString, neverThrowErrorToString, type NeverThrowError } from "$lib/util/neverThrow";
 import { newId } from "$lib/util/newId";
 import { clampCanvasZoom, stepCanvasZoom } from "./canvasZoom";
+import { ElementCollectionView } from "./elementCollectionView";
 
 const OPEN_PAGES_KEY = "editor-open-page-ids";
 const MAX_FOCUS_HISTORY = 50;
-
-/**
- * Builds the undo-manager document id for a page.
- * @param pageId - Page id to encode.
- * @returns The namespaced document id.
- */
-const pageDocumentId = (pageId: string) => `page:${pageId}`;
 
 export type UserComponentDefinition = {
   component: UserComponentSelect;
@@ -47,7 +40,7 @@ export type EditorGrid = {
   enabled: boolean;
 };
 
-export type EditorLeftPanelTab = "tags" | "udts" | "projects";
+export type EditorLeftPanelTab = "tags" | "udts" | "projects" | "search";
 
 export type EditorFocusSnapshot = {
   projectId: string | null;
@@ -88,7 +81,7 @@ function focusEquals(a: EditorFocusSnapshot, b: EditorFocusSnapshot) {
 export class EditorState {
   pagesCollection: PatchCollection<PageRecord, NeverThrowError>;
   userThemesCollection: PatchCollection<UserThemeSelect, NeverThrowError>;
-  elementsCollection = $state.raw<PatchCollection<ElementRecord, NeverThrowError> | null>(null);
+  elementsCollection = $state.raw<ElementCollectionView | null>(null);
   projects: PatchCollection<ProjectSelect, NeverThrowError>;
   userComponents = $state<UserComponentDefinition[]>([]);
   activeProjectId = $state<string | null>(null);
@@ -107,9 +100,8 @@ export class EditorState {
   canvasPanY = $state(0);
   canvasViewResetToken = $state(0);
 
-  #pageCollections = $state.raw<Record<string, PatchCollection<ElementRecord, NeverThrowError>>>(
-    {},
-  );
+  #workspaceElements: PatchCollection<WorkspaceElement, NeverThrowError>;
+  #elementView: ElementCollectionView;
   #projectReady = false;
   #focusHistory = $state.raw<EditorFocusSnapshot[]>([]);
   #focusFuture = $state.raw<EditorFocusSnapshot[]>([]);
@@ -132,12 +124,15 @@ export class EditorState {
     userThemes: PatchCollection<UserThemeSelect, NeverThrowError>;
     projects: PatchCollection<ProjectSelect, NeverThrowError>;
     userComponents: UserComponentDefinition[];
+    elements: PatchCollection<WorkspaceElement, NeverThrowError>;
     initialPath: string;
   }) {
     this.pagesCollection = options.pages;
     this.userThemesCollection = options.userThemes;
     this.projects = options.projects;
     this.userComponents = options.userComponents;
+    this.#workspaceElements = options.elements;
+    this.#elementView = new ElementCollectionView(options.elements, () => this.activePageId);
     this.#lastFocus = { ...this.#lastFocus, path: options.initialPath };
     this.#loadOpenPages();
   }
@@ -291,6 +286,7 @@ export class EditorState {
    * @param [options] - Additive or range selection flags (defaults to {}).
    */
   selectElement(id: string, options: { additive?: boolean; range?: boolean } = {}) {
+    console.debug("selectElement");
     if (options.range) {
       const order = this.#elementOrder();
       const targetIndex = order.indexOf(id);
@@ -400,7 +396,13 @@ export class EditorState {
    * @returns The loaded element map, or null when the page collection is not loaded.
    */
   getPageElementsSnapshot(pageId: string) {
-    return this.#pageCollections[pageId]?.state ?? null;
+    const elements: Record<string, ElementRecord> = {};
+    for (const [id, element] of Object.entries(this.#workspaceElements.state)) {
+      if (element.owner.type === "page" && element.owner.pageId === pageId) {
+        elements[id] = element;
+      }
+    }
+    return elements;
   }
 
   /**
@@ -425,7 +427,8 @@ export class EditorState {
     }
     if (elements.length === 0) return ok(null);
 
-    this.#ensurePageCollection(pageId).addMany(elements);
+    const owner = { type: "page", pageId } as const;
+    this.#workspaceElements.addMany(elements.map((element) => ({ ...element, owner })));
     return ok(null);
   }
 
@@ -445,36 +448,7 @@ export class EditorState {
       } as const satisfies NeverThrowError);
     }
 
-    this.projectLoading = true;
-    this.projectError = null;
-    const loaded = await attempt(() => getProjectElements(projectId));
-    this.projectLoading = false;
-
-    if (loaded.isErr) {
-      const cause = errorToString(loaded.error);
-      this.projectError = cause;
-      return err({
-        reason: "PROJECT_ELEMENTS_LOAD_FAILED",
-        cause,
-      } as const satisfies NeverThrowError);
-    }
-
-    if (loaded.data.isErr) {
-      this.projectError = neverThrowErrorToString(loaded.data.error);
-      return err(loaded.data.error);
-    }
-
-    const elementsByPage = loaded.data.value;
-    const nextCollections = Object.fromEntries(
-      this.children(projectId).map((page) => [
-        page.id,
-        this.#createPageCollection(page.id, elementsByPage[page.id] ?? {}),
-      ]),
-    ) as Record<string, PatchCollection<ElementRecord, NeverThrowError>>;
-
-    this.#disposePageCollections();
     this.activeProjectId = projectId;
-    this.#pageCollections = nextCollections;
     this.#projectReady = true;
     this.grid = {
       enabled: project.grid_enabled,
@@ -558,16 +532,12 @@ export class EditorState {
   setActivePage(id: string | null) {
     const page = id ? this.pagesCollection.state[id] : undefined;
     const nextId = page ? id : null;
-    const collection =
-      page && this.activeProjectId === page.projectId && this.#projectReady
-        ? this.#ensurePageCollection(page.id)
-        : null;
 
     this.activePageId = nextId;
     this.selectedProjectId = null;
     this.clearElementSelection();
-    this.elementsCollection = collection;
-    undoManager.setActiveDocument(nextId ? pageDocumentId(nextId) : null);
+    this.elementsCollection = nextId ? this.#elementView : null;
+    undoManager.setActiveDocument(nextId ? "elements" : null);
 
     if (nextId && !this.openPageIds.includes(nextId)) {
       this.openPageIds = [...this.openPageIds, nextId];
@@ -664,7 +634,6 @@ export class EditorState {
     this.#persistOpenPages();
 
     if (this.activeProjectId === id) {
-      this.#disposePageCollections();
       this.activeProjectId = null;
       this.#projectReady = false;
       this.setActivePage(null);
@@ -698,9 +667,6 @@ export class EditorState {
       updatedAt: now,
     };
     this.pagesCollection.add(page);
-    if (this.activeProjectId === projectId && this.#projectReady) {
-      this.#ensurePageCollection(page.id);
-    }
     return page.id;
   }
 
@@ -720,7 +686,6 @@ export class EditorState {
    */
   deletePage(id: string) {
     const next = this.closePage(id);
-    this.#disposePageCollection(id);
     this.pagesCollection.remove(id);
     return next;
   }
@@ -728,7 +693,7 @@ export class EditorState {
   /**
    * Adds a new element to the insertion target of the active page.
    * @param kind - Element kind to create.
-   * @param [options] - Optional tag, component, attributes, properties, and style.
+   * @param [options] - Optional tag, component, attributes, properties, style, and style classes.
    * @returns The new element id, or null when no collection is active or the parent is invalid.
    */
   addElement(
@@ -741,6 +706,7 @@ export class EditorState {
       attributes?: ElementAttributes;
       properties?: ElementProperties;
       style?: ElementStyle;
+      styleClass?: string[];
     } = {},
   ) {
     const collection = this.elementsCollection;
@@ -775,7 +741,7 @@ export class EditorState {
         ...options.properties,
       },
       style: { ...defaults.style, ...options.style },
-      styleClass: [],
+      styleClass: [...(options.styleClass ?? defaults.styleClass)],
       bindings: null,
       createdAt: now,
       updatedAt: now,
@@ -892,7 +858,6 @@ export class EditorState {
    * Tears down collections, active ids, selection, and focus history.
    */
   dispose() {
-    this.#disposePageCollections();
     this.activeProjectId = null;
     this.activePageId = null;
     this.clearElementSelection();
@@ -918,8 +883,8 @@ export class EditorState {
         if (opened.isErr()) return err(opened.error);
       }
     } else if (this.activeProjectId !== null) {
-      this.#disposePageCollections();
       this.activeProjectId = null;
+      this.#projectReady = false;
       this.setActivePage(null);
     }
 
@@ -937,96 +902,6 @@ export class EditorState {
     this.leftPanelTab = snapshot.leftPanelTab;
     this.tagSelectionIds = [...snapshot.tagSelectionIds];
     return ok(null);
-  }
-
-  /**
-   * Creates a page element collection wired to undo history and live patches.
-   * @param pageId - Page that owns the collection.
-   * @param initial - Initial element records keyed by id.
-   * @returns The new patch collection.
-   */
-  #createPageCollection(pageId: string, initial: Record<string, ElementRecord>) {
-    const documentId = pageDocumentId(pageId);
-    const collection = new PatchCollection<ElementRecord, NeverThrowError>({
-      initial,
-      applyPatch: (patch) => applyPageElementPatches({ pageId, patch }),
-      subscribePatches: (notify) => {
-        const unsubscribe = pageElementPatches(pageId).subscribe((payload) => {
-          if (!payload || "error" in payload) {
-            notify(null);
-            return;
-          }
-          notify(payload);
-        });
-        return unsubscribe;
-      },
-      maxHistory: 100,
-      onMutation: () => undoManager.recordMutation(documentId),
-      onError: (error) => console.error("Element sync error:", error),
-    });
-
-    undoManager.register(documentId, collection, "document");
-    return collection;
-  }
-
-  /**
-   * Returns the collection for a page, creating it when missing.
-   * @param pageId - Page id to resolve.
-   * @param [initial] - Initial elements used when creating the collection (defaults to {}).
-   * @returns The existing or newly created collection.
-   */
-  #ensurePageCollection(pageId: string, initial: Record<string, ElementRecord> = {}) {
-    const existing = this.#pageCollections[pageId];
-    if (existing) return existing;
-
-    const collection = this.#createPageCollection(pageId, initial);
-    this.#pageCollections = {
-      ...this.#pageCollections,
-      [pageId]: collection,
-    };
-    return collection;
-  }
-
-  /**
-   * Disposes a single page collection and clears its undo history.
-   * @param pageId - Page id whose collection should be disposed.
-   */
-  #disposePageCollection(pageId: string) {
-    const collection = this.#pageCollections[pageId];
-    if (!collection) return;
-
-    const documentId = pageDocumentId(pageId);
-    undoManager.clearHistory(documentId);
-    undoManager.unregister(documentId);
-    collection.dispose();
-
-    const next = { ...this.#pageCollections };
-    delete next[pageId];
-    this.#pageCollections = next;
-
-    if (this.elementsCollection === collection) {
-      this.elementsCollection = null;
-      this.clearElementSelection();
-      undoManager.setActiveDocument(null);
-    }
-  }
-
-  /**
-   * Disposes every page collection and clears undo history.
-   */
-  #disposePageCollections() {
-    for (const [pageId, collection] of Object.entries(this.#pageCollections)) {
-      const documentId = pageDocumentId(pageId);
-      undoManager.clearHistory(documentId);
-      undoManager.unregister(documentId);
-      collection.dispose();
-    }
-
-    this.#pageCollections = {};
-    this.#projectReady = false;
-    this.elementsCollection = null;
-    this.clearElementSelection();
-    undoManager.setActiveDocument(null);
   }
 
   /**

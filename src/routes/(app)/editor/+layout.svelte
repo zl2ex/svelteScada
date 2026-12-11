@@ -24,6 +24,7 @@
   import {
     errorToString,
     neverThrowErrorToString,
+    wireErr,
     type NeverThrowError,
   } from "$lib/util/neverThrow";
   import { PanelLayout } from "$lib/client/util/localStorage/panelLayout.svelte";
@@ -31,12 +32,22 @@
   import { EditorState, type EditorLeftPanelTab } from "$lib/client/editor/editorState.svelte.js";
   import { setEditorContext } from "$lib/client/editor/editorContext.js";
   import type { PageRecord } from "$lib/elements/pageTypes.js";
+  import type { ElementOwner, WorkspaceElement } from "$lib/elements/elementTypes";
   import type { ProjectSelect, UserThemeSelect } from "$lib/sqlite/tables";
   import { page } from "$app/state";
-  import { pagePatches, applyPagePatches } from "$live/pages";
+  import {
+    pagePatches,
+    applyPagePatches,
+    elements as elementPatches,
+    applyElementPatch,
+  } from "$live/pages";
   import { projectPatches, applyProjectPatches } from "$live/projects";
   import { userThemePatches, applyUserThemePatches } from "$live/user-theme";
   import { tagPatches, applyTagPatches } from "$live/tags";
+  import { tagFolderPatches, applyTagFolderPatches } from "$live/tag-folder";
+  import { devicePatches, applyDevicePatches } from "$live/devices";
+  import type { DeviceConfigInput } from "$lib/server/drivers/driver";
+  import type { ClosureTableNode } from "$lib/server/sqlite/util/tagClosureTable";
   import type { TagOptionsInput } from "$lib/server/tag/tag";
   import { setTagCollectionContext } from "$lib/client/editor/tagCollectionContext";
   import { rebuildUdtInstances } from "$lib/client/editor/udtInstanceRebuild";
@@ -48,6 +59,15 @@
     setScriptEvaluatorContext,
   } from "$lib/client/editor/scriptEvaluatorContext";
   import TagsTab from "$lib/client/componets/editor/TagsTab.svelte";
+  import FindReplaceTab from "$lib/client/componets/editor/FindReplaceTab.svelte";
+  import {
+    FindReplaceService,
+    findReplaceSourceDefinitions,
+    type FindReplaceSource,
+    type FindReplaceSourceId,
+    type FindReplaceSourceLabel,
+  } from "$lib/client/editor/findReplace.svelte";
+  import { setFindReplaceContext } from "$lib/client/editor/findReplaceContext";
   import UdtsTab from "$lib/client/componets/editor/UdtsTab.svelte";
   import PrpojectsTab from "$lib/client/componets/editor/ProjectsTab.svelte";
   import PageProperties from "$lib/client/componets/editor/PageProperties.svelte";
@@ -76,6 +96,11 @@
   $effect(() => {
     const paths = [...tagValueMap.tagPaths];
     scriptMonaco?.updateScriptTagPaths(paths);
+  });
+
+  $effect(() => {
+    void lightDarkManager.current;
+    scriptMonaco?.applyMonacoTheme();
   });
 
   const panelLayout = new PanelLayout();
@@ -119,7 +144,7 @@
     return ok(null);
   }
 
-  const leftPanelTabs: EditorLeftPanelTab[] = ["tags", "udts", "projects"];
+  const leftPanelTabs: EditorLeftPanelTab[] = ["tags", "udts", "projects", "search"];
 
   /**
    * Narrow a tab value to a known left-panel tab.
@@ -219,6 +244,26 @@
 
   setTagCollectionContext(tagPatchesCollection);
 
+  let tagFolderPatchesCollection = $state(
+    new PatchCollection<ClosureTableNode, NeverThrowError>({
+      initial: data.tagFolders,
+      applyPatch: applyTagFolderPatches,
+      subscribePatches: (notify) => {
+        const unsubscribe = tagFolderPatches.subscribe((payload) => {
+          if (!payload || "error" in payload) {
+            notify(null);
+            return;
+          }
+          notify(payload);
+        });
+        return unsubscribe;
+      },
+      maxHistory: 50,
+      onMutation: () => undoManager.recordMutation("folders"),
+      onError: (error) => console.error("Folder sync error:", error),
+    }),
+  );
+
   let udtDefinitionPatchesCollection = $state(
     new PatchCollection<UdtDefinitionInput, NeverThrowError>({
       initial: Object.fromEntries(data.udts.map((udt) => [udt.id, udt])),
@@ -244,11 +289,92 @@
 
   setUdtDefinitionsContext(udtDefinitionPatchesCollection);
 
+  let devicePatchesCollection = $state(
+    new PatchCollection<DeviceConfigInput, NeverThrowError>({
+      initial: data.devices,
+      applyPatch: applyDevicePatches,
+      subscribePatches: (notify) => {
+        const unsubscribe = devicePatches.subscribe((payload) => {
+          if (!payload || "error" in payload) {
+            notify(null);
+            return;
+          }
+          notify(payload);
+        });
+        return unsubscribe;
+      },
+      maxHistory: 50,
+      onError: (error) => console.error("Device sync error:", error),
+    }),
+  );
+
+  const elementOwners = new Map<string, ElementOwner>();
+  for (const element of Object.values(data.workspaceElements)) {
+    elementOwners.set(element.id, element.owner);
+  }
+
+  let workspaceElementsCollection: PatchCollection<WorkspaceElement, NeverThrowError>;
+  workspaceElementsCollection = new PatchCollection<WorkspaceElement, NeverThrowError>({
+    initial: data.workspaceElements,
+    applyPatch: (patch) => {
+      const id = String(patch.path[0]);
+      if (patch.op === "add") {
+        const value = patch.value as WorkspaceElement;
+        if (!value.owner) {
+          return Promise.resolve(
+            wireErr({
+              reason: "ELEMENT_OWNER_MISSING",
+              cause: `element ${id} has no owner`,
+            } as const satisfies NeverThrowError),
+          );
+        }
+        elementOwners.set(id, value.owner);
+        return applyElementPatch({ owner: value.owner, patch });
+      }
+
+      const owner = elementOwners.get(id);
+      if (!owner) {
+        return Promise.resolve(
+          wireErr({
+            reason: "ELEMENT_OWNER_MISSING",
+            cause: `element ${id} owner is unknown`,
+          } as const satisfies NeverThrowError),
+        );
+      }
+      return applyElementPatch({ owner, patch });
+    },
+    subscribePatches: (notify) => {
+      const unsubscribe = elementPatches.subscribe((payload) => {
+        if (!payload || "error" in payload) {
+          notify(null);
+          return;
+        }
+
+        if (payload.reset) elementOwners.clear();
+        for (const op of payload.patches) {
+          const id = String(op.path[0]);
+          if (op.op === "add" || op.op === "replace") {
+            const value = op.value as WorkspaceElement;
+            if (value?.owner) elementOwners.set(id, value.owner);
+          } else if (op.op === "remove") {
+            elementOwners.delete(id);
+          }
+        }
+        notify(payload);
+      });
+      return unsubscribe;
+    },
+    maxHistory: 100,
+    onMutation: () => undoManager.recordMutation("elements"),
+    onError: (error) => console.error("Element sync error:", error),
+  });
+
   const editor = new EditorState({
     pages: pagePatchesCollection,
     userThemes: userThemePatchesCollection,
     projects: projectPatchesCollection,
     userComponents: data.userComponents,
+    elements: workspaceElementsCollection,
     initialPath: page.url.pathname + page.url.search,
   });
 
@@ -257,6 +383,66 @@
   }
 
   setEditorContext(editor);
+
+  /**
+   * Adapts a patch collection to the find/replace source interface.
+   *
+   * @param id - source id
+   * @param label - display label
+   * @param collection - collection to search and update
+   * @returns find/replace source
+   */
+  function createFindReplaceSource<T extends { id: string }>(
+    id: FindReplaceSourceId,
+    label: FindReplaceSourceLabel,
+    collection: PatchCollection<T, NeverThrowError>,
+  ): FindReplaceSource {
+    return {
+      id,
+      label,
+      getState: () => collection.state as unknown as Record<string, Record<string, unknown>>,
+      updateMany: (items) =>
+        collection.updateMany(
+          items as unknown as Array<{ id: string; changes: Partial<Omit<T, "id">> }>,
+        ),
+    };
+  }
+
+  const findReplaceCollections = {
+    tags: tagPatchesCollection,
+    folders: tagFolderPatchesCollection,
+    udts: udtDefinitionPatchesCollection,
+    pages: pagePatchesCollection,
+    projects: projectPatchesCollection,
+    themes: userThemePatchesCollection,
+    devices: devicePatchesCollection,
+    elements: workspaceElementsCollection,
+  } satisfies Record<FindReplaceSourceId, unknown>;
+
+  const sourceFor = findReplaceSourceDefinitions.map(({ id, label }) => ({
+    id,
+    label,
+    collection: findReplaceCollections[id] as PatchCollection<{ id: string }, NeverThrowError>,
+  }));
+
+  const findReplace = new FindReplaceService(
+    sourceFor.map(({ id, label, collection }) => createFindReplaceSource(id, label, collection)),
+  );
+  setFindReplaceContext(findReplace);
+  tagValueMap.pathMap.setMappingHandler((mappings) => findReplace.replaceTagPaths(mappings));
+
+  /**
+   * Opens find/replace from the editor shortcut.
+   *
+   * @param event - keyboard event
+   */
+  function handleEditorShortcut(event: KeyboardEvent) {
+    if (event.key.toLowerCase() !== "f" || !event.shiftKey) return;
+    if (!event.ctrlKey && !event.metaKey) return;
+    event.preventDefault();
+    editor.leftPanelTab = "search";
+    findReplace.focus();
+  }
 
   setScriptEvaluatorContext(
     new EditorScriptEvaluator({
@@ -342,7 +528,9 @@
   undoManager.register("projects", projectPatchesCollection);
   undoManager.register("themes", userThemePatchesCollection);
   undoManager.register("tags", tagPatchesCollection);
+  undoManager.register("folders", tagFolderPatchesCollection);
   undoManager.register("udts", udtDefinitionPatchesCollection);
+  undoManager.register("elements", workspaceElementsCollection, "document");
 
   onMount(() => {
     void import("$lib/client/editor/script/monaco").then((module) => {
@@ -360,7 +548,12 @@
       undoManager.unregister("projects");
       undoManager.unregister("themes");
       undoManager.unregister("tags");
+      undoManager.unregister("folders");
       undoManager.unregister("udts");
+      tagFolderPatchesCollection.dispose();
+      undoManager.unregister("elements");
+      workspaceElementsCollection.dispose();
+      devicePatchesCollection.dispose();
       pagePatchesCollection.dispose();
       projectPatchesCollection.dispose();
       userThemePatchesCollection.dispose();
@@ -411,6 +604,8 @@
     }
   }
 </script>
+
+<svelte:window onkeydown={handleEditorShortcut} />
 
 <div id="app" class="flex flex-col h-svh">
   <header>
@@ -552,7 +747,7 @@
             <button
               class="btn btn-sm preset-tonal"
               title="Undo"
-              disabled={!undoManager.canUndo()}
+              disabled={!undoManager.canUndo}
               onclick={() => undoManager.undo()}
             >
               <Undo2Icon class="size-3.5" />
@@ -560,7 +755,7 @@
             <button
               class="btn btn-sm preset-tonal"
               title="Redo"
-              disabled={!undoManager.canRedo()}
+              disabled={!undoManager.canRedo}
               onclick={() => undoManager.redo()}
             >
               <Redo2Icon class="size-3.5" />
@@ -620,7 +815,7 @@
             value={"tags" satisfies EditorLeftPanelTab}
             class="flex-1 min-h-0 overflow-y-auto"
           >
-            <TagsTab tagFolders={data.tagFolders} />
+            <TagsTab {tagFolderPatchesCollection} />
           </Tabs.Content>
           <Tabs.Content
             value={"udts" satisfies EditorLeftPanelTab}
@@ -633,6 +828,12 @@
             class="flex-1 min-h-0 overflow-y-auto"
           >
             <PrpojectsTab />
+          </Tabs.Content>
+          <Tabs.Content
+            value={"search" satisfies EditorLeftPanelTab}
+            class="flex-1 min-h-0 overflow-y-auto"
+          >
+            <FindReplaceTab />
           </Tabs.Content>
         </Tabs>
 
@@ -657,7 +858,7 @@
       title="drag to resize left panel"
     ></button>
 
-    <main id="center-panel" class="grow min-w-0 flex flex-col overflow-scroll">
+    <main id="center-panel" class="grow min-w-0 flex flex-col overflow-y-scroll">
       {@render children?.()}
     </main>
     <button

@@ -134,8 +134,8 @@ export type ScriptTagValue = {
 	id: string;
 	/** Tag name. */
 	name: string;
-	/** Full tag path. */
-	path: string;
+	/** Full tag path, when the client can resolve it. */
+	path?: string;
 	/** Current value. */
 	value: ScriptValue;
 	/** Human-readable status string. */

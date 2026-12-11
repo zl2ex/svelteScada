@@ -62,6 +62,71 @@
   }
 
   /**
+   * Returns whether an event target belongs to the rendered page content.
+   *
+   * @param target - Event target to test.
+   * @returns True when the target is inside the page canvas.
+   */
+  function isPageContent(target: EventTarget | null): target is Element {
+    return target instanceof Element && target.closest(".page-canvas") !== null;
+  }
+
+  /**
+   * Blocks native activation inside page content while editing.
+   *
+   * @param event - Click or double-click event to block.
+   */
+  function blockPageActivation(event: MouseEvent) {
+    if (activeMode !== "edit" || !isPageContent(event.target)) return;
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
+  /**
+   * Redirects focus away from page content while editing.
+   *
+   * @param event - Focus event.
+   */
+  function blockPageFocus(event: FocusEvent) {
+    if (activeMode !== "edit" || !isPageContent(event.target)) return;
+    if (event.target instanceof HTMLElement) event.target.blur();
+    canvasElement?.focus({ preventScroll: true });
+  }
+
+  /**
+   * Blocks native drag and drop inside page content while editing.
+   *
+   * @param event - Drag event.
+   */
+  function blockPageDrag(event: DragEvent) {
+    if (activeMode !== "edit" || !isPageContent(event.target)) return;
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
+  /**
+   * Blocks form submission inside page content while editing.
+   *
+   * @param event - Submit event.
+   */
+  function blockPageSubmit(event: SubmitEvent) {
+    if (activeMode !== "edit" || !isPageContent(event.target)) return;
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
+  /**
+   * Blocks text input inside page content while editing.
+   *
+   * @param event - Before-input event.
+   */
+  function blockPageInput(event: Event) {
+    if (activeMode !== "edit" || !isPageContent(event.target)) return;
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
+  /**
    * Records the last pointer position while inside the canvas or panning.
    *
    * @param event - Pointer event carrying viewport coordinates.
@@ -86,8 +151,8 @@
     const shouldPan = event.button === 1 || (event.button === 0 && ctrlPressed);
     if (!shouldPan || !canvasElement || !editor) return;
 
-    event.preventDefault();
-    event.stopPropagation();
+    //event.preventDefault();
+    //event.stopPropagation();
     updateLastCursor(event);
     canvasElement.setPointerCapture(event.pointerId);
     panGesture = {
@@ -205,6 +270,8 @@
       ctrlPressed = false;
     };
 
+    $inspect(ctrlPressed);
+
     canvasElement.addEventListener("wheel", handleWheel, { passive: false });
     window.addEventListener("keydown", handleKeyDown);
     window.addEventListener("keyup", handleKeyUp);
@@ -280,15 +347,33 @@
 <div
   bind:this={canvasElement}
   id="editor-canvas"
-  class="relative min-h-full w-full overflow-clip bg-surface-50-950 outline-none"
+  class="relative min-h-full overflow-clip bg-surface-50-950 outline-none"
   role="presentation"
   tabindex="-1"
   onpointerdowncapture={handleCanvasPointerDown}
+  onclickcapture={blockPageActivation}
+  ondblclickcapture={blockPageActivation}
+  onfocusincapture={blockPageFocus}
+  ondragstartcapture={blockPageDrag}
+  ondragovercapture={blockPageDrag}
+  ondropcapture={blockPageDrag}
+  onsubmitcapture={blockPageSubmit}
+  onbeforeinputcapture={blockPageInput}
   onkeydown={(event) => {
+    if (activeMode === "edit" && isPageContent(event.target)) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     if (handleZoomKeydown(event)) return;
     if (editor) handleEditorKeyup(editor, event);
   }}
-  onclick={(event) => {
+  onmousedown={(event) => {
+    if (event.ctrlKey || event.metaKey) {
+      // metaKey accounts for Command key on Mac
+      event.stopPropagation();
+      event.preventDefault();
+    }
     if (suppressClick) {
       suppressClick = false;
       return;
@@ -302,8 +387,11 @@
     ) {
       return;
     }
+    if (isPageContent(target)) {
+      event.preventDefault();
+    }
     const element = target?.closest("[data-element-id]");
-    const id = element?.dataset.elementId;
+    const id = element?.getAttribute("data-element-id");
     if (id) {
       editor?.selectElement(id, {
         additive: event.ctrlKey || event.metaKey,

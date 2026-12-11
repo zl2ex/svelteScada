@@ -77,7 +77,7 @@ export const applyUserThemePatches = live(
       if (result.isErr()) return wireErr(result.error);
     }
 
-    ctx.publish("user-theme-patches", "created", { patches: [published] });
+    ctx.publish("user-theme-patches", "set", { patches: [published] });
     return wireOk({ ok: true });
   },
 );

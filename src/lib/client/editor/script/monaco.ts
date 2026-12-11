@@ -1,4 +1,5 @@
 import * as monaco from "monaco-editor";
+import { browser } from "$app/environment";
 import editorWorker from "monaco-editor/editor/editor.worker?worker";
 import tsWorker from "monaco-editor/languages/features/typescript/ts.worker?worker";
 import cssWorker from "monaco-editor/languages/features/css/css.worker?worker";
@@ -277,6 +278,38 @@ function registerTagPathCompletion(modeId: string, pattern: RegExp) {
 }
 
 /**
+ * Resolves the effective color scheme from the document's CSS color-scheme.
+ *
+ * @returns the active color scheme
+ */
+function resolveColorScheme(): "light" | "dark" {
+  if (!browser) return "light";
+
+  const scheme = getComputedStyle(document.documentElement).colorScheme;
+  if (scheme.includes("dark") && !scheme.includes("light")) return "dark";
+  if (scheme.includes("light") && !scheme.includes("dark")) return "light";
+  if (scheme === "normal") return "light";
+  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
+/**
+ * Returns the Monaco theme that matches the current CSS light-dark() scheme.
+ *
+ * @returns the built-in Monaco theme name
+ */
+export function resolveMonacoTheme(): "vs" | "vs-dark" {
+  return resolveColorScheme() === "dark" ? "vs-dark" : "vs";
+}
+
+/**
+ * Applies the current application color scheme to every open Monaco editor.
+ */
+export function applyMonacoTheme() {
+  if (!browser) return;
+  monaco.editor.setTheme(resolveMonacoTheme());
+}
+
+/**
  * Configures Monaco's script modes once per session.
  */
 export function configureMonaco() {
@@ -289,6 +322,11 @@ export function configureMonaco() {
 
   applyTagPaths();
   registerTagPathCompletions();
+  applyMonacoTheme();
+
+  window
+    .matchMedia("(prefers-color-scheme: dark)")
+    .addEventListener("change", applyMonacoTheme);
 }
 
 /**
@@ -346,7 +384,8 @@ export function updateScriptPropertyKeys(
     if (!info.key) continue;
     const description = info.description?.trim();
     const existing = normalized.get(info.key);
-    if (!existing) normalized.set(info.key, { key: info.key, description: description || undefined });
+    if (!existing)
+      normalized.set(info.key, { key: info.key, description: description || undefined });
     else if (!existing.description && description) existing.description = description;
   }
 
@@ -368,7 +407,6 @@ export function updateScriptPropertyKeys(
  */
 export function updateScriptTagPaths(paths: Iterable<string>) {
   const next = new Set(paths);
-
   if (next.size === tagPaths.size && [...next].every((path) => tagPaths.has(path))) {
     return;
   }

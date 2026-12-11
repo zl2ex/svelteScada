@@ -43,7 +43,9 @@
     let blurListener: Monaco.IDisposable | undefined;
 
     void (async () => {
-      const { configureMonaco, monaco } = await import("$lib/client/editor/script/monaco");
+      const { configureMonaco, monaco, resolveMonacoTheme } = await import(
+        "$lib/client/editor/script/monaco"
+      );
       if (cancelled) return;
 
       configureMonaco();
@@ -56,7 +58,7 @@
 
       const nextEditor = monaco.editor.create(container, {
         model: nextModel,
-        theme: "vs-dark",
+        theme: resolveMonacoTheme(),
         automaticLayout: true,
         minimap: { enabled: false },
         lineNumbers: "on",

@@ -4,11 +4,14 @@ import {
 } from "$lib/server/sqlite/util/tagClosureTable";
 import { projectManager } from "$lib/server/project/projectManager";
 import { pageManager } from "$lib/server/page/pageManager";
+import { pageElementManager } from "$lib/server/page/pageElementManager";
 import { userComponentManager } from "$lib/server/page/userComponentManager";
 import { userThemeManager } from "$lib/server/theme/userThemeManager";
 import type { PageRecord } from "$lib/elements/pageTypes";
 import { assertCan } from "$lib/server/auth/authorize";
-import { udtManager } from "../../../hooks.server";
+import type { WorkspaceElement } from "$lib/elements/elementTypes";
+import type { DeviceConfigInput } from "$lib/server/drivers/driver";
+import { deviceManager, udtManager } from "../../../hooks.server";
 
 /**
  * Load the collections the editor shell needs, keyed for client patch stores.
@@ -27,11 +30,14 @@ export async function load({ locals }) {
   if (projects.isErr()) throw projects.error;
   const pages = pageManager.getAll();
   if (pages.isErr()) throw pages.error;
+  const elements = pageElementManager.listAll();
+  if (elements.isErr()) throw elements.error;
   const userComponents = userComponentManager.getDefinitions();
   if (userComponents.isErr()) throw userComponents.error;
   const themes = userThemeManager.getAll();
   if (themes.isErr()) throw themes.error;
   const udts = udtManager.getAllUdts().map((udt) => udt.toInput());
+  const devices = deviceManager.getAllDevices();
 
   return {
     tagFolders: folderRows.reduce(
@@ -43,6 +49,23 @@ export async function load({ locals }) {
     ),
 
     projects: projects.value,
+
+    devices: devices.reduce(
+      (map, device) => {
+        const options = device.isErr() ? device.error.options : device.value.options;
+        map[options.id] = options;
+        return map;
+      },
+      {} as Record<string, DeviceConfigInput>,
+    ),
+
+    workspaceElements: elements.value.reduce(
+      (map, element) => {
+        map[element.id] = element;
+        return map;
+      },
+      {} as Record<string, WorkspaceElement>,
+    ),
 
     pages: pages.value.reduce(
       (map, page) => {

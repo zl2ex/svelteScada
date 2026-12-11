@@ -8,7 +8,7 @@
   import InputWithBinding from "./InputWithBinding.svelte";
   import InputWithBindingSection from "./InputWithBindingSection.svelte";
   import type { InputExtension, InputWithBindingRow } from "$lib/client/editor/elementBindingRows";
-  import { isUdtTag } from "$lib/util/tag";
+  import { isUdtInstance, isUdtTag } from "$lib/util/tag";
   import type { ScriptPropertyKeyInfo } from "$lib/client/editor/propertyKeys";
   import type { TagProperties } from "$lib/sqlite/tagProperties";
   import type { PropertyMap, PropertyValue } from "$lib/propertyValue";
@@ -148,7 +148,7 @@
   }
 
   let showOverrideIndicator = $derived(
-    mode === "tag" && tags.length > 0 && tags.every((tag) => isUdtTag(tag)),
+    mode === "tag" && tags.length > 0 && tags.every((tag) => isUdtInstance(tag)),
   );
   let dataType = $derived(valueOf((tag) => tag.dataType));
   let driverPath = $derived(valueOf((tag) => tag.driverPath ?? ""));
@@ -364,7 +364,7 @@
             title="Properties"
             showHeader={false}
             mode="definition"
-            layout="column"
+            layout="row"
             rows={definitionPropertyRows}
             disabled={!canUpdate}
             onValueCommit={(row, value) =>
@@ -418,7 +418,7 @@
               <Tabs.Trigger value={section.id} class="justify-start opacity-70">
                 {section.label}
                 {#if isBindingsForSection(section)}
-                  <Link2Icon class="size-5" />
+                  <Link2Icon class="size-5 opacity-50" />
                 {/if}
                 {#if tags.find((tag) => tag.trendEnabled) && section.id == "history"}
                   <ChartNoAxesCombinedIcon class="size-5 opacity-50" />
@@ -438,7 +438,7 @@
               </p>
               <InputWithBinding
                 label="Data Type"
-                layout="column"
+                layout="row"
                 value={dataTypeMixed ? "" : String(dataType.value ?? "")}
                 result={dataTypeMixed ? "" : String(dataType.value ?? "")}
                 binding={bindingMixed("dataType") ? "" : bindingValue("dataType")}
@@ -492,7 +492,7 @@
 
               <InputWithBinding
                 label="Driver path"
-                layout="column"
+                layout="row"
                 value={driverPathMixed ? "" : (driverPath.value ?? "")}
                 result={driverPathMixed ? "" : (driverPath.value ?? "")}
                 binding={bindingMixed("driverPath") ? "" : bindingValue("driverPath")}
@@ -545,7 +545,7 @@
 
               <InputWithBinding
                 label="Write Level"
-                layout="column"
+                layout="row"
                 value={writeLevelMixed ? "" : (writeLevel.value ?? "operator")}
                 result={writeLevelMixed ? "" : (writeLevel.value ?? "operator")}
                 binding={bindingMixed("writeLevel") ? "" : bindingValue("writeLevel")}
@@ -624,7 +624,7 @@
 
               <InputWithBinding
                 label="Minimum interval"
-                layout="column"
+                layout="row"
                 value={trendIntervalMixed ? "" : String(trendInterval.value ?? "")}
                 result={trendIntervalMixed ? "" : String(trendInterval.value ?? "")}
                 binding={bindingMixed("trendMinimumSamplingIntervalMs")
@@ -662,7 +662,7 @@
 
               <InputWithBinding
                 label="Unit"
-                layout="column"
+                layout="row"
                 value={unitMixed ? "" : (unit.value ?? "")}
                 result={unitMixed ? "" : (unit.value ?? "")}
                 binding={bindingMixed("unit") ? "" : bindingValue("unit")}

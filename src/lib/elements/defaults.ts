@@ -15,12 +15,14 @@ export type ElementDefaultsInput = {
   attributes?: ElementAttributes;
   properties?: PropertyMap;
   style?: ElementStyle;
+  styleClass?: string[];
 };
 
 export type ElementDefaults = {
   attributes: ElementAttributes;
   properties: PropertyMap;
   style: ElementStyle;
+  styleClass: string[];
 };
 
 /**
@@ -39,7 +41,12 @@ function normalizeDefaults(defaults: ElementDefaultsInput): ElementDefaults {
     delete attributes[key];
   }
 
-  return { attributes, properties: { ...defaults.properties }, style };
+  return {
+    attributes,
+    properties: { ...defaults.properties },
+    style,
+    styleClass: [...new Set(defaults.styleClass ?? [])],
+  };
 }
 
 /**
@@ -76,7 +83,7 @@ function getBaseComponentDefaults(baseComponent: string | null | undefined) {
 }
 
 /**
- * Builds the default attributes, properties, and style for a new element.
+ * Builds the default attributes, properties, style, and style classes for a new element.
  *
  * @param kind - The kind of element being created
  * @param options - Fingerprint with the tag or base component to look up
@@ -118,6 +125,17 @@ export function getDefaultElementAttributes(kind: ElementKind, options: ElementF
  */
 export function getDefaultElementStyle(kind: ElementKind, options: ElementFingerprint) {
   return getDefaultElementConfig(kind, options).style;
+}
+
+/**
+ * Returns the default style classes for a new element of the given kind.
+ *
+ * @param kind - The kind of element being created
+ * @param options - Fingerprint with the tag or base component to look up
+ * @returns The default style class names for the element
+ */
+export function getDefaultElementStyleClass(kind: ElementKind, options: ElementFingerprint) {
+  return getDefaultElementConfig(kind, options).styleClass;
 }
 
 /**

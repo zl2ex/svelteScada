@@ -40,8 +40,8 @@ type UndoRedoRecord = {
 
 export class UnifiedUndoManager {
   #contexts = new Map<string, ContextEntry>();
-  #undoTimeline: UndoRedoRecord[] = [];
-  #redoTimeline: UndoRedoRecord[] = [];
+  #undoTimeline = $state<UndoRedoRecord[]>([]);
+  #redoTimeline = $state<UndoRedoRecord[]>([]);
   #activeDocument: string | null = null;
 
   // Transaction support
@@ -309,20 +309,20 @@ export class UnifiedUndoManager {
   // ── query helpers ────────────────────────────────────
 
   /**
-   * Returns whether there is an entry to undo.
+   * Whether there is an entry to undo.
    *
    * @returns true when an undo is available
    */
-  canUndo(): boolean {
+  get canUndo(): boolean {
     return this.#peekUndoTimeline() !== undefined;
   }
 
   /**
-   * Returns whether there is an entry to redo.
+   * Whether there is an entry to redo.
    *
    * @returns true when a redo is available
    */
-  canRedo(): boolean {
+  get canRedo(): boolean {
     return this.#peekRedoTimeline() !== undefined;
   }
 

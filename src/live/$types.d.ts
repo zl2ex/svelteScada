@@ -29,12 +29,13 @@ declare module '$live/pages' {
   import type { Readable } from 'svelte/store';
   import type { PatchOp, PatchPayload } from '$lib/client/live/patchCollection.svelte';
   import type { NeverThrowError, WireResult } from '$lib/util/neverThrow';
+  import type { ElementOwner } from '$lib/elements/elementTypes';
 
   export const applyPagePatches: (patch: PatchOp) => Promise<WireResult<{ ok: true }, NeverThrowError>>;
-  export const applyPageElementPatches: (input: { pageId: string; patch: PatchOp }) => Promise<WireResult<{ ok: true }, NeverThrowError>>;
-  export type ErrorCode = 'INVALID_PATCH' | 'UNAUTHENTICATED';
+  export const applyElementPatch: (input: { owner: ElementOwner; patch: PatchOp }) => Promise<WireResult<{ ok: true }, NeverThrowError>>;
+  export type ErrorCode = 'INVALID_PATCH' | 'SERVER_ERROR' | 'UNAUTHENTICATED';
   export const pagePatches: StreamStore<PatchPayload | undefined | { error: RpcError }> & { load(platform: any, options?: { args?: any[]; user?: any }): Promise<PatchPayload> };
-  export const pageElementPatches: ((pageId: string) => StreamStore<PatchPayload | undefined | { error: RpcError }>) & { load(platform: any, options?: { args?: any[]; user?: any }): Promise<PatchPayload> };
+  export const elements: StreamStore<PatchPayload | undefined | { error: RpcError }> & { load(platform: any, options?: { args?: any[]; user?: any }): Promise<PatchPayload> };
   export const empty: Readable<undefined>;
 }
 
@@ -71,10 +72,10 @@ declare module '$live/tags' {
   import type { ClientTagValue, FailedTag, TagValue } from '$lib/server/tag/tag';
 
   export const applyTagPatches: (patch: PatchOp) => Promise<WireResult<{ ok: true }, FailedTag | NeverThrowError>>;
-  export const writeTagValue: ({ lookup, value }: { lookup: string | undefined; value: TagValue }) => Promise<WireResult<{ success: true }, NeverThrowError>>;
+  export const writeTagValue: ({ id, value }: { id: string | undefined; value: TagValue }) => Promise<WireResult<{ success: true }, NeverThrowError>>;
   export type ErrorCode = 'INVALID_PATCH' | 'SERVER_ERROR' | 'UNAUTHENTICATED';
   export const tagPatches: StreamStore<PatchPayload | undefined | { error: RpcError }> & { load(platform: any, options?: { args?: any[]; user?: any }): Promise<PatchPayload> };
-  export const getTagValue: ((lookup: string) => StreamStore<WireResult<ClientTagValue, FailedTag | { reason: "TAG_NOT_FOUND"; cause: string }> | undefined | { error: RpcError }>) & { load(platform: any, options?: { args?: any[]; user?: any }): Promise<WireResult<ClientTagValue, FailedTag | { reason: "TAG_NOT_FOUND"; cause: string }>> };
+  export const getTagValue: ((id: string) => StreamStore<WireResult<ClientTagValue, FailedTag | { reason: "TAG_NOT_FOUND"; cause: string }> | undefined | { error: RpcError }>) & { load(platform: any, options?: { args?: any[]; user?: any }): Promise<WireResult<ClientTagValue, FailedTag | { reason: "TAG_NOT_FOUND"; cause: string }>> };
   export const empty: Readable<undefined>;
 }
 

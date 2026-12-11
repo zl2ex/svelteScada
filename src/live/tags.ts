@@ -1,6 +1,6 @@
 import { type TagSelect } from "$lib/sqlite/tables";
 import { guard, getPlatform, live, LiveError } from "svelte-realtime/server";
-import { tagManager, udtManager } from "../hooks.server";
+import { tagManager } from "../hooks.server";
 import {
   type ClientTagValue,
   type FailedTag,
@@ -14,12 +14,6 @@ import type { PatchOp, PatchPayload } from "$lib/client/live/patchCollection.sve
 import { wireErr, wireOk, type NeverThrowError, type WireResult } from "$lib/util/neverThrow";
 import { assertLiveCan } from "$lib/server/auth/authorize";
 import { tagValueSubject } from "$lib/permissions/ability";
-import {
-  publishTagReferenceUpdates,
-  rewritePersistedTagReferences,
-  type TagReferenceUpdateResult,
-} from "$lib/server/tag/tagReferenceManager";
-import { diffTagPathMappings } from "$lib/tagReferenceRewrite";
 
 /**
  * Guard that requires an authenticated user for tag streams.
@@ -80,7 +74,7 @@ export const applyTagPatches = live(
 
     if (patch.op !== "remove") {
       const nextWriteLevel = value.writeLevel ?? "operator";
-      const existing = patch.op === "replace" ? tagManager.getTagByIdOrPath(id) : undefined;
+      const existing = patch.op === "replace" ? tagManager.getTagById(id) : undefined;
       const previousWriteLevel =
         existing?.isOk() && existing.value.isOk()
           ? existing.value.value.options.writeLevel
@@ -98,7 +92,6 @@ export const applyTagPatches = live(
     if (patch.op !== "add") {
       childIdsBefore = tagManager.getSubtreeOptions(id).map((options) => options.id);
     }
-    const pathsBefore = patch.op === "replace" ? tagManager.getAllTagPaths() : null;
 
     if (patch.op === "add") {
       const result = tagManager.createTag(value);
@@ -156,19 +149,6 @@ export const applyTagPatches = live(
       }
     }
 
-    let referenceUpdates: TagReferenceUpdateResult | undefined;
-    if (pathsBefore) {
-      const mappings = diffTagPathMappings(pathsBefore, tagManager.getAllTagPaths());
-      if (mappings.length > 0) {
-        const rewritten = rewritePersistedTagReferences(mappings, { tagManager, udtManager });
-        if (rewritten.isErr()) {
-          logger.error(rewritten.error);
-        } else {
-          referenceUpdates = rewritten.value;
-        }
-      }
-    }
-
     const subtreeAfter = tagManager.getSubtreeOptions(id);
     const childIdsAfter = new Set(subtreeAfter.map((options) => options.id));
     const childPatches: PatchOp[] = [];
@@ -196,8 +176,7 @@ export const applyTagPatches = live(
       }
     }
 
-    ctx.publish("tag-patches", "created", { patches: [patch, ...childPatches] });
-    if (referenceUpdates) publishTagReferenceUpdates(ctx, referenceUpdates);
+    ctx.publish("tag-patches", "set", { patches: [patch, ...childPatches] });
 
     return wireOk({ ok: true });
   },
@@ -211,22 +190,22 @@ export const applyTagPatches = live(
 // whitespace before it - the svelte-realtime codegen parses the stream
 // value type textually from its return annotation.
 /**
- * Live stream of a single tag's client value, keyed by id or path.
+ * Live stream of a single tag's client value, keyed by id.
  *
  * @param ctx - The live request context.
- * @param lookup - The tag id or full tag path.
+ * @param id - The tag id.
  * @returns Ok with the client tag value, or Err when the tag is missing or failed.
  */
 export const getTagValue = live.stream(
-  (ctx, lookup: string) => `tag-values:${lookup}`,
+  (ctx, id: string) => `tag-values:${id}`,
   async (
     ctx,
-    lookup: string,
+    id: string,
   ): Promise<
     WireResult<ClientTagValue, FailedTag | { reason: "TAG_NOT_FOUND"; cause: string }>
   > => {
     assertLiveCan(ctx.user, "read", "TagValue");
-    const tag = tagManager.getTagByIdOrPath(lookup);
+    const tag = tagManager.getTagById(id);
 
     if (tag.isErr()) return wireErr(tag.error);
     if (tag.value.isErr()) return wireErr(tag.value.error);
@@ -236,7 +215,7 @@ export const getTagValue = live.stream(
 );
 
 /**
- * Publishes a tag value to the tag-value stream under both its id and path.
+ * Publishes a tag value to the tag-value stream by id.
  *
  * @param tag - The client tag value or failure wrapped in a neverthrow Result.
  * @param [ctx] - Publish context; when omitted the global platform is used.
@@ -257,13 +236,10 @@ export function publishTagValue(tag: Result<ClientTagValue, FailedTag>, ctx?: an
     return;
   }
 
-  const path = tag.isOk() ? tag.value.path : tagManager.idToPath(id);
-
   //logger.trace(wireTag, `tag-values:${id}`);
 
   if (ctx) {
     ctx.publish(`tag-values:${id}`, "set", wireTag);
-    ctx.publish(`tag-values:${path}`, "set", wireTag);
     return;
   }
 
@@ -274,30 +250,29 @@ export function publishTagValue(tag: Result<ClientTagValue, FailedTag>, ctx?: an
     return;
   }
   platform.publish(`tag-values:${id}`, "set", wireTag);
-  platform.publish(`tag-values:${path}`, "set", wireTag);
 }
 
 /**
  * Writes a value to a tag after checking the caller's write permission.
  *
  * @param ctx - The live request context.
- * @param lookup - The tag id or path; undefined is rejected.
+ * @param id - The tag id; undefined is rejected.
  * @param value - The value to write.
  * @returns Ok with `{ success: true }` on success, or Err on invalid lookup or write failure.
  */
 export const writeTagValue = live(
   async (
     ctx,
-    { lookup, value }: { lookup: string | undefined; value: TagValue },
+    { id, value }: { id: string | undefined; value: TagValue },
   ): Promise<WireResult<{ success: true }, NeverThrowError>> => {
-    if (!lookup) {
+    if (!id) {
       return wireErr({
         reason: "INVALID_TAG_LOOKUP",
-        cause: "writeTagValue() lookup undefined ",
+        cause: "writeTagValue() id undefined ",
       } as const satisfies NeverThrowError);
     }
 
-    const tag = tagManager.getTagByIdOrPath(lookup);
+    const tag = tagManager.getTagById(id);
     if (tag.isErr()) {
       return wireErr(tag.error);
     }
